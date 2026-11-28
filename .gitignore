@@ -19,3 +19,4 @@ videos/
 .DS_Store
 .vscode/
 .idea/
+MUJOCO_LOG.TXT
