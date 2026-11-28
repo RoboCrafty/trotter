@@ -349,9 +349,20 @@ def main():
         remote.start.clear()
         remote.stop.clear()
         print(f"{state}: press Start/Resume on the page or Enter here (Ctrl+C quits)")
-        while not remote.start.is_set():
-            grav.update(list(port.imu))  # keep the gravity filter current
+        upright_since = None
+        while True:
+            g = grav.update(list(port.imu))  # keep the gravity filter current
+            tilt = math.degrees(math.acos(max(-1.0, min(1.0, -g[2]))))
+            upright_since = (upright_since or time.monotonic()) if tilt < 10.0 else None
+            if remote.start.is_set():
+                if upright_since and time.monotonic() - upright_since > 0.5:
+                    break
+                remote.state = f"hold it upright first (tilt {tilt:.0f} deg)"
+                if not getattr(wait_for_start, "warned", False):
+                    print(f"Not upright (tilt {tilt:.0f} deg): hold it upright, it starts by itself")
+                    wait_for_start.warned = True
             time.sleep(0.02)
+        wait_for_start.warned = False
         remote.stop.clear()
 
     if args.dry_run:
@@ -388,6 +399,8 @@ def main():
     tick = 0
     last_seq, stale = -1, 0
     segment = 0  # +1 after every pause
+    at_limit = 0  # policy steps in a row with a target past the limits
+    last_imu_seq = -1
 
     def pause(reason):
         """Limp, wait for Resume, then stand up in 1 s and restart the policy."""
@@ -432,7 +445,12 @@ def main():
                 continue
             imu = list(port.imu)
             g = grav.update(imu)
-            w = rot @ (np.array(imu[-1]["gyro"]) * IMU_TO_BASE) - bias
+            # Gyro: mean of the IMU samples since the last policy step (~4 at
+            # 200 Hz), not just the newest one: foot strikes put spikes on the
+            # gyro (real stepping: pitch-rate spikes to 5 rad/s, sim < 1).
+            fresh = [x for x in imu[-8:] if x["seq"] > last_imu_seq and x["ok"]] or imu[-1:]
+            last_imu_seq = imu[-1]["seq"]
+            w = rot @ (np.mean([x["gyro"] for x in fresh], axis=0) * IMU_TO_BASE) - bias
             tilt = math.degrees(math.acos(max(-1.0, min(1.0, -g[2]))))
             if tilt > MAX_TILT:
                 pause(f"tilt {tilt:.0f} deg")
@@ -445,6 +463,14 @@ def main():
                 action = policy(obs)[0].numpy().astype(np.float64)
             last_action = action
             target = np.degrees(TROTTER_ACTION_SCALE * action * args.scale)
+            # Targets past the limits for 0.2 s: it's flailing (fallen), pause.
+            over = any(not (TARGET_LIMITS[n.split("_")[0]][0] <= a <= TARGET_LIMITS[n.split("_")[0]][1])
+                       for n, a in zip(NAMES, target))
+            at_limit = at_limit + 1 if over else 0
+            if at_limit >= 10:
+                at_limit = 0
+                pause("targets at the joint limits (fallen?)")
+                continue
             if not args.dry_run:
                 sync_write_targets(port, target)
             t = time.monotonic() - t_start
