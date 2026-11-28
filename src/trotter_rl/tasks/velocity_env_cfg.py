@@ -29,6 +29,7 @@ Read mjlab's recipe next to this file:
     .venv/lib/python3.12/site-packages/mjlab/tasks/velocity/velocity_env_cfg.py
 """
 
+import dataclasses
 import math
 import os
 
@@ -507,4 +508,25 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
     """Sweep variants, each a change from the base config. Past sweeps
     (air-time windows and ramps, a gait clock) are in the git history."""
+    if name == "delay":
+        # The real robot (ESP32 bridge, scripts/run_policy.py) reaches its
+        # targets ~30-40 ms later than the simulated servos: the policy's
+        # corrections land late, overshoot and the swing grows. Simulated with
+        # the best policy standing: joint swing 8 deg with no delay, 31 deg at
+        # 30 ms, 54 deg at 40 ms (the real robot: 50-80 deg).
+        # Command delay: 0-50 ms (physics steps of 5 ms), kept for ~5 s at a
+        # time per robot (the real lag is roughly constant, not jittering).
+        robot = cfg.scene.entities["robot"]
+        actuators = tuple(
+            dataclasses.replace(a, delay_min_lag=0, delay_max_lag=10, delay_update_period=1000)
+            for a in robot.articulation.actuators
+        )
+        robot.articulation = dataclasses.replace(robot.articulation, actuators=actuators)
+        # Sensor pipeline: the state the policy sees is up to one policy step
+        # (20 ms) old (ESP tick, USB, Python loop).
+        for term in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel"):
+            obs_term = cfg.observations["actor"].terms[term]
+            obs_term.delay_min_lag, obs_term.delay_max_lag = 0, 1
+            obs_term.delay_update_period = 250
+        return
     raise ValueError(f"unknown TROTTER_VARIANT {name!r}")
