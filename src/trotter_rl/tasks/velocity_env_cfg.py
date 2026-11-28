@@ -533,6 +533,14 @@ def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
         x, y, z = robot.init_state.pos
         robot.init_state = dataclasses.replace(robot.init_state, pos=(x, y, z + NO_BANK_COM_RAISE))
         name, ramps = "delay80", {"delay80": [(0, 16)]}
+    # No joint velocity for the actor: the servo's speed reading is ~20 ms
+    # late (measured), so give the last 5 joint-angle readings (100 ms)
+    # instead and let the policy work out velocity itself. From scratch,
+    # command delay ramped up to 80 ms.
+    if name == "hist80":
+        del cfg.observations["actor"].terms["joint_vel"]
+        cfg.observations["actor"].terms["joint_pos"].history_length = 5
+        name, ramps = "delay80", {"delay80": [(0, 2), (300, 6), (700, 10), (1100, 16)]}
     if name in ramps:
         stages = ramps[name]
         max_lag = 10 if stages is None else stages[-1][1]  # physics steps of 5 ms
@@ -551,6 +559,8 @@ def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
         # Sensor pipeline: the state the policy sees is up to one policy step
         # (20 ms) old (ESP tick, USB, Python loop).
         for term in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel"):
+            if term not in cfg.observations["actor"].terms:
+                continue
             obs_term = cfg.observations["actor"].terms[term]
             obs_term.delay_min_lag, obs_term.delay_max_lag = 0, 1
             obs_term.delay_update_period = 250

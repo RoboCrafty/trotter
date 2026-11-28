@@ -4,9 +4,11 @@
     uv run python scripts/run_policy.py ckpt.pt --dry-run    # no torque: print what it would do
 
 Steps: connect; measure the gyro bias (keep the robot still for 1 s); torque
-on where the joints are; move slowly to the standing pose (all joints 0) over
-3 s; wait for Start (page) or Enter; then run the policy at 50 Hz (as
-trained) until STOP / Ctrl+C, which makes the joints limp.
+on where the joints are; move to the standing pose (all joints 0) over
+1 s; wait for Start (page) or Enter; then run the policy at 50 Hz (as
+trained). STOP (page), a tilt over 60 deg or lost servo replies pause it:
+limp until Resume (page) or Enter, which stands up in 1 s and restarts the
+policy. Ctrl+C quits.
 
 Driving: a little web page on port 8002 (open it on the phone, same Wi-Fi;
 the URL is printed): joystick = forward/back + turn, two buttons = step
@@ -65,7 +67,11 @@ IMU_TO_BASE = np.array([1.0, -1.0, -1.0])  # chip upside down: base = (x, -y, -z
 LIMITS = {"thigh": (-180.0, 180.0), "hip": (-50.0, 50.0), "knee": (-112.5, 67.5)}  # deg
 GOAL_POSITION, ACCEL_REG = 42, 41
 POLICY_DT = 0.02  # 50 Hz, as trained (decimation 4 x 5 ms)
-MAX_TILT = 60.0  # deg
+MAX_TILT = 35.0  # deg: past this it's falling (training resets there); pause before the policy flails
+# Targets are clamped to these [deg]: past them the policy is off its training
+# data (e.g. after a fall it sent the thighs to -270 deg, into the end stops).
+TARGET_LIMITS = {"thigh": (-100.0, 100.0), "hip": (-45.0, 45.0), "knee": (-100.0, 60.0)}
+IMU_CAL_FILE = os.path.join(os.path.dirname(__file__), "imu_calibration.json")
 MAX_CMD = (0.3, 0.2, 1.0)  # vx [m/s], vy [m/s], yaw rate [rad/s] at full stick (training ranges)
 WEB_PORT = 8002
 
@@ -81,11 +87,11 @@ button { font-size:18px; padding:14px 20px; border-radius:12px; border:0; backgr
 #start { background:#27ae60 }
 #info { font-variant-numeric:tabular-nums; color:#aaa }
 </style></head><body>
-<div class="row"><button id="start">Start</button><span id="state" style="align-self:center">-</span></div>
+<div class="row"><button id="start">Start / Resume</button><span id="state" style="align-self:center">-</span></div>
 <div id="info">vx 0.00  vy 0.00  turn 0.00</div>
 <div id="pad"><div id="knob"></div></div>
 <div class="row"><button id="left">&#9664; side</button><button id="right">side &#9654;</button></div>
-<button id="stop">STOP</button>
+<button id="stop">STOP (limp)</button>
 <div style="color:#777;font-size:13px">up/down = walk, left/right = turn. Keys: arrows, A/D = side. Release = stand.</div>
 <script>
 const MAX = MAX_CMD_JSON;
@@ -208,19 +214,39 @@ def sync_write_targets(port, angles_deg):
     params = [GOAL_POSITION, 6]
     for name, angle in zip(NAMES, angles_deg):
         j = JOINTS[name]
-        lo, hi = LIMITS[name.split("_")[0]]
+        lo, hi = TARGET_LIMITS[name.split("_")[0]]
         angle = min(max(angle, lo), hi)
         count = min(max(round(2048 + j["sign"] * (angle - j["ref"]) * 4096 / 360), 0), 4095)
         params += [j["id"], count & 0xFF, count >> 8, 0, 0, 0, 0]
     send(port, 0xFE, 0x83, params)
 
 
+def rotation_to_down(g):
+    """Rotation matrix taking the unit vector g to (0, 0, -1) (shortest rotation)."""
+    g = np.asarray(g, dtype=float) / np.linalg.norm(g)
+    down = np.array([0.0, 0.0, -1.0])
+    v, c = np.cross(g, down), float(np.dot(g, down))
+    vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + vx + vx @ vx / (1 + c)
+
+
+def load_imu_rotation():
+    """Mounting correction from --calibrate-imu (identity if never calibrated)."""
+    if not os.path.exists(IMU_CAL_FILE):
+        print("IMU not calibrated (run --calibrate-imu): using the raw mounting")
+        return np.eye(3)
+    with open(IMU_CAL_FILE) as f:
+        cal = json.load(f)
+    print(f"IMU calibration: {cal['pitch_deg']:+.1f} deg pitch, {cal['roll_deg']:+.1f} deg roll corrected")
+    return np.array(cal["rotation"])
+
+
 class GravityFilter:
     """Gravity direction in the base frame: integrate the gyro, pull slowly
     toward the (normalised) accelerometer. Fed every 5 ms IMU sample."""
 
-    def __init__(self, bias):
-        self.bias, self.g, self.last_seq = bias, None, -1
+    def __init__(self, bias, rot=np.eye(3)):
+        self.bias, self.rot, self.g, self.last_seq = bias, rot, None, -1
 
     def update(self, samples):
         for s in samples:
@@ -228,8 +254,8 @@ class GravityFilter:
                 continue
             dt = 0.005 if self.last_seq < 0 else min((s["seq"] - self.last_seq) * 0.005, 0.05)
             self.last_seq = s["seq"]
-            w = np.array(s["gyro"]) * IMU_TO_BASE - self.bias
-            a = np.array(s["accel"]) * IMU_TO_BASE
+            w = self.rot @ (np.array(s["gyro"]) * IMU_TO_BASE) - self.bias
+            a = self.rot @ (np.array(s["accel"]) * IMU_TO_BASE)
             g_acc = -a / max(np.linalg.norm(a), 1e-6)  # accel measures "up" at rest
             if self.g is None:
                 self.g = g_acc
@@ -247,6 +273,8 @@ def main():
     parser.add_argument("checkpoint", nargs="?", default=DEFAULT_CKPT)
     parser.add_argument("--variant", help="TROTTER_VARIANT the checkpoint was trained with")
     parser.add_argument("--dry-run", action="store_true", help="no torque: just print obs and actions")
+    parser.add_argument("--calibrate-imu", action="store_true",
+                        help="stand up, then measure how the IMU is mounted (hold the robot upright, feet flat)")
     parser.add_argument("--scale", type=float, default=1.0,
                         help="multiply the policy's joint offsets (e.g. 0.5 for a gentle first try)")
     args = parser.parse_args()
@@ -263,24 +291,35 @@ def main():
     if not hasattr(port, "states"):
         sys.exit("Needs the ESP32 bridge (firmware/esp32_bridge).")
 
-    print("Keep the robot still: measuring the gyro bias (1 s)...")
-    time.sleep(1.2)
-    recent = [s for s in list(port.imu)[-200:] if s["ok"]]
-    if len(recent) < 100:
-        sys.exit("No IMU data.")
-    bias = np.mean([np.array(s["gyro"]) * IMU_TO_BASE for s in recent], axis=0)
+    rot = np.eye(3) if args.calibrate_imu else load_imu_rotation()
+    for attempt in range(10):
+        print("Keep the robot still: measuring the gyro bias (1 s)...")
+        time.sleep(1.2)
+        recent = [s for s in list(port.imu)[-200:] if s["ok"]]
+        if len(recent) < 100:
+            sys.exit("No IMU data.")
+        gyros = np.array([rot @ (np.array(s["gyro"]) * IMU_TO_BASE) for s in recent])
+        bias, spread = gyros.mean(axis=0), gyros.std(axis=0).max()
+        if spread < 0.03 and np.abs(bias).max() < 0.15:
+            break
+        print(f"  the robot moved (spread {spread:.3f} rad/s, bias {bias.round(3)}): again")
+    else:
+        sys.exit("Couldn't measure the gyro bias: the robot keeps moving.")
     print("gyro bias [rad/s]:", bias.round(3))
-    grav = GravityFilter(bias)
+    grav = GravityFilter(bias, rot)
     g = grav.update(list(port.imu))
     print("gravity in base frame:", g.round(2), "(upright = 0 0 -1)")
 
     st = read_state(port)
     if any(st[n] is None for n in NAMES):
         sys.exit(f"Servos not answering: {[n for n in NAMES if st[n] is None]}")
-    start = np.array([st[n]["angle"] for n in NAMES])
 
-    if not args.dry_run:
-        print("Torque on, moving to the standing pose over 3 s...")
+    def stand_up(seconds):
+        """Torque on where the joints are, then move to the standing pose."""
+        if args.dry_run:
+            return
+        st = read_state(port)
+        start = np.array([st[n]["angle"] if st[n] else 0.0 for n in NAMES])
         for n in NAMES:
             write_reg(port, JOINTS[n]["id"], ACCEL_REG, 0)  # no acceleration limit (like the sim)
         sync_write_targets(port, start)
@@ -288,38 +327,87 @@ def main():
         for n in NAMES:
             write_reg(port, JOINTS[n]["id"], TORQUE_ENABLE, 1)
         t0 = time.monotonic()
-        while (f := (time.monotonic() - t0) / 3.0) < 1.0:
+        while (f := (time.monotonic() - t0) / seconds) < 1.0:
             sync_write_targets(port, start * (1 - f))
+            grav.update(list(port.imu))
             time.sleep(0.02)
         sync_write_targets(port, np.zeros(6))
-    remote.state = "ready: press Start"
-    print("Press Start on the page, or Enter here (STOP / Ctrl+C stops and goes limp)...")
+
     commands = queue.Queue()
 
     def read_terminal():
         for line in sys.stdin:
-            remote.start.set()  # the first Enter starts
-            commands.put(line)
+            if not line.strip():
+                remote.start.set()  # Enter = Start / Resume
+            else:
+                commands.put(line)
     threading.Thread(target=read_terminal, daemon=True).start()
-    while not remote.start.is_set():
-        if remote.stop.is_set():
-            raise SystemExit(torque_off(port))
-        time.sleep(0.05)
-    while not commands.empty():
-        commands.get()  # the Enter that started it
+
+    def wait_for_start(state):
+        """Limp until Start / Resume (page) or Enter (terminal)."""
+        remote.state = state
+        remote.start.clear()
+        remote.stop.clear()
+        print(f"{state}: press Start/Resume on the page or Enter here (Ctrl+C quits)")
+        while not remote.start.is_set():
+            grav.update(list(port.imu))  # keep the gravity filter current
+            time.sleep(0.02)
+        remote.stop.clear()
+
+    if args.dry_run:
+        print("Dry run: torque stays OFF (nothing moves). Hold the robot to watch the tilt.")
+    else:
+        print("Torque on, moving to the standing pose over 1 s...")
+    stand_up(1.0)
+    if args.calibrate_imu:
+        input("Hold the robot upright on the floor, both feet flat, then press Enter (2 s)... ")
+        t0, acc = time.monotonic(), []
+        while time.monotonic() - t0 < 2.0:
+            acc += [np.array(s["accel"]) * IMU_TO_BASE for s in list(port.imu)[-10:] if s["ok"]]
+            time.sleep(0.05)
+        g = -np.mean(acc, axis=0)
+        g /= np.linalg.norm(g)
+        cal = {"g_measured": g.round(4).tolist(), "rotation": rotation_to_down(g).round(6).tolist(),
+               "pitch_deg": round(math.degrees(math.asin(max(-1, min(1, g[0])))), 2),
+               "roll_deg": round(math.degrees(math.asin(max(-1, min(1, -g[1])))), 2)}
+        with open(IMU_CAL_FILE, "w") as f:
+            json.dump(cal, f, indent=1)
+        torque_off(port)
+        print(f"Measured gravity {g.round(3)} (level = 0 0 -1): {cal['pitch_deg']:+.1f} deg pitch, "
+              f"{cal['roll_deg']:+.1f} deg roll. Saved to {IMU_CAL_FILE}; every run now corrects it.")
+        return
+    wait_for_start("ready")
     remote.state = "running"
     typed = None  # command typed in the terminal (overrides the page until "x")
     last_action = np.zeros(6)
     os.makedirs(os.path.expanduser("~/servo_logs"), exist_ok=True)
-    log_path = os.path.expanduser(time.strftime("~/servo_logs/policy_%Y-%m-%d_%H-%M-%S.csv"))
+    ckpt = os.path.splitext(os.path.basename(args.checkpoint))[0]
+    log_path = os.path.expanduser(time.strftime(f"~/servo_logs/policy_%Y-%m-%d_%H-%M-%S_{ckpt}.csv"))
     rows = []
     t_start = next_tick = time.monotonic()
     tick = 0
     last_seq, stale = -1, 0
+    segment = 0  # +1 after every pause
+
+    def pause(reason):
+        """Limp, wait for Resume, then stand up in 1 s and restart the policy."""
+        nonlocal last_action, next_tick, segment, last_seq, stale
+        torque_off(port)
+        print(f"Paused ({reason}): limp.")
+        wait_for_start(f"paused ({reason})")
+        print("Resuming: standing up in 1 s...")
+        stand_up(1.0)
+        last_action = np.zeros(6)
+        segment += 1
+        last_seq, stale = -1, 0
+        remote.state = "running"
+        next_tick = time.monotonic()
+
     try:
         while True:
             if remote.stop.is_set():
-                print("STOP pressed"); break
+                pause("STOP pressed")
+                continue
             while not commands.empty():
                 parts = commands.get().split()
                 if parts == ["x"]:
@@ -340,13 +428,15 @@ def main():
                 print("ESP data stopped (is servo_web.py still running?)"); break
             st = read_state(port)
             if any(st[n] is None for n in NAMES):
-                print("Lost servo replies:", [n for n in NAMES if st[n] is None]); break
+                pause(f"lost servo replies: {[n for n in NAMES if st[n] is None]}")
+                continue
             imu = list(port.imu)
             g = grav.update(imu)
-            w = np.array(imu[-1]["gyro"]) * IMU_TO_BASE - bias
+            w = rot @ (np.array(imu[-1]["gyro"]) * IMU_TO_BASE) - bias
             tilt = math.degrees(math.acos(max(-1.0, min(1.0, -g[2]))))
             if tilt > MAX_TILT:
-                print(f"Tilt {tilt:.0f} deg: fell over?"); break
+                pause(f"tilt {tilt:.0f} deg")
+                continue
             q = np.radians([st[n]["angle"] for n in NAMES])
             dq = np.array([st[n]["speed"] for n in NAMES])
             actor = np.concatenate([w, g, q, dq, last_action, command]).astype(np.float32)
@@ -358,16 +448,17 @@ def main():
             if not args.dry_run:
                 sync_write_targets(port, target)
             t = time.monotonic() - t_start
+            volts = min(st[n]["volts"] for n in NAMES)
+            amps = sum(st[n]["current"] for n in NAMES)
             rows.append([round(t, 4), *actor.round(4), *action.round(4), *target.round(2),
-                         port.states[-1]["seq"]])
+                         port.states[-1]["seq"], volts, round(amps, 3), segment])
             if args.dry_run or tick % 25 == 0:
-                print(f"t {t:6.2f}  tilt {tilt:4.1f}  g {g.round(2)}  q {np.degrees(q).round(0)}  "
+                print(f"t {t:6.2f}  tilt {tilt:4.1f}  {volts:.1f} V {amps:4.1f} A  q {np.degrees(q).round(0)}  "
                       f"target {target.round(0)}")
             tick += 1
             next_tick += POLICY_DT
-            late = time.monotonic() - next_tick
-            if late > 0.02:
-                next_tick = time.monotonic()  # fell behind: don't try to catch up
+            if time.monotonic() > next_tick:
+                next_tick = time.monotonic()  # late: start the next step now, don't catch up with a double step
             time.sleep(max(next_tick - time.monotonic(), 0))
     except KeyboardInterrupt:
         pass
@@ -379,7 +470,8 @@ def main():
             wr = csv.writer(f)
             wr.writerow(["t", "w_x", "w_y", "w_z", "g_x", "g_y", "g_z", *(f"q_{n}" for n in NAMES),
                          *(f"dq_{n}" for n in NAMES), *(f"last_{n}" for n in NAMES), "cmd_vx", "cmd_vy",
-                         "cmd_wz", *(f"action_{n}" for n in NAMES), *(f"target_{n}" for n in NAMES), "esp_seq"])
+                         "cmd_wz", *(f"action_{n}" for n in NAMES), *(f"target_{n}" for n in NAMES), "esp_seq",
+                         "volts_min", "amps_total", "segment"])
             wr.writerows(rows)
         print("Logged", len(rows), "steps to", log_path)
 
