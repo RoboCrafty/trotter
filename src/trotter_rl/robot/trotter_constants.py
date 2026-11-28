@@ -37,14 +37,38 @@ TROTTER_XML: Path = (
 assert TROTTER_XML.exists(), f"Robot XML not found: {TROTTER_XML}"
 
 
-def get_spec() -> mujoco.MjSpec:
+# base_link's inertial without the power bank and its holder (0.45 kg in front
+# of and below the base), from robot.xml before commit 1e97d34 (CAD frame).
+BASE_INERTIAL_NO_BANK = {
+    "pos": [0.131805, -0.100096, 0.173903],
+    "mass": 0.661855,
+    "fullinertia": [0.00190925, 0.00318529, 0.00189617, -5.49175e-06, 4.16156e-06, -3.99393e-05],
+}
+# How much higher the base's center of mass (= the base frame origin, see
+# _reframe_base) sits without the bank [m].
+NO_BANK_COM_RAISE = 0.173903 - 0.116128
+
+
+def get_spec(power_bank: bool = True) -> mujoco.MjSpec:
     """Load the robot XML as an MjSpec.
 
     MjSpec is MuJoCo's *editable* model: like the XML file, but as Python objects
     you can modify before compiling. mjlab takes this spec, adds motors, the
     terrain, sensors etc. to it, and only then compiles it into a model.
+
+    power_bank=False: the robot without the power bank and its holder (e.g.
+    powered by cable): base mass/inertia from before they were added, and
+    their geoms removed.
     """
     spec = mujoco.MjSpec.from_file(str(TROTTER_XML))
+    if not power_bank:
+        base = spec.body("base_link")
+        base.ipos = BASE_INERTIAL_NO_BANK["pos"]
+        base.mass = BASE_INERTIAL_NO_BANK["mass"]
+        base.fullinertia = BASE_INERTIAL_NO_BANK["fullinertia"]
+        for geom in list(base.geoms):
+            if geom.meshname in ("power_bank", "power_bank_holder"):
+                spec.delete(geom)
 
     # onshape-to-robot writes its own <position> actuators (kp=50) into the XML.
     # We want mjlab to own the motors (defined below, in Python), so we delete

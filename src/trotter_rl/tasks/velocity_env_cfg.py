@@ -30,6 +30,7 @@ Read mjlab's recipe next to this file:
 """
 
 import dataclasses
+import functools
 import math
 import os
 
@@ -52,7 +53,9 @@ from mjlab.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
 
 from trotter_rl.tasks import mdp as trotter_mdp
 from trotter_rl.robot.trotter_constants import (
+    NO_BANK_COM_RAISE,
     TROTTER_ACTION_SCALE,
+    get_spec,
     get_trotter_robot_cfg,
 )
 
@@ -521,6 +524,15 @@ def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
         "delay100": [(0, 2), (300, 6), (700, 10), (1100, 14), (1500, 20)],  # (iteration, max lag)
         "delay80": [(0, 4), (300, 8), (700, 12), (1000, 16)],
     }
+    # No power bank (robot powered by cable): 0.45 kg less, center of mass
+    # ~4 cm further back and ~6 cm higher. Policies trained with the bank
+    # over-correct on the real robot without it. Command delay 0-80 ms.
+    if name == "nobank80":
+        robot = cfg.scene.entities["robot"]
+        robot.spec_fn = functools.partial(get_spec, power_bank=False)
+        x, y, z = robot.init_state.pos
+        robot.init_state = dataclasses.replace(robot.init_state, pos=(x, y, z + NO_BANK_COM_RAISE))
+        name, ramps = "delay80", {"delay80": [(0, 16)]}
     if name in ramps:
         stages = ramps[name]
         max_lag = 10 if stages is None else stages[-1][1]  # physics steps of 5 ms
