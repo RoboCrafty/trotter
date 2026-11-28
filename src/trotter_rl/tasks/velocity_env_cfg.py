@@ -508,20 +508,34 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
     """Sweep variants, each a change from the base config. Past sweeps
     (air-time windows and ramps, a gait clock) are in the git history."""
-    if name == "delay":
-        # The real robot (ESP32 bridge, scripts/run_policy.py) reaches its
-        # targets ~30-40 ms later than the simulated servos: the policy's
-        # corrections land late, overshoot and the swing grows. Simulated with
-        # the best policy standing: joint swing 8 deg with no delay, 31 deg at
-        # 30 ms, 54 deg at 40 ms (the real robot: 50-80 deg).
-        # Command delay: 0-50 ms (physics steps of 5 ms), kept for ~5 s at a
-        # time per robot (the real lag is roughly constant, not jittering).
+    # The real robot (ESP32 bridge, scripts/run_policy.py) reaches its
+    # targets ~30-40 ms later than the simulated servos: the policy's
+    # corrections land late, overshoot and the swing grows. Simulated with
+    # the best policy standing: joint swing 8 deg with no delay, 31 deg at
+    # 30 ms, 54 deg at 40 ms (the real robot: 50-80 deg).
+    # delay:    fine-tune of payload_front 4000, command delay 0-50 ms.
+    # delay100: from scratch, max command delay ramped 10 -> 100 ms.
+    # delay80:  resumed from an early checkpoint, max ramped 20 -> 80 ms.
+    ramps = {
+        "delay": None,
+        "delay100": [(0, 2), (300, 6), (700, 10), (1100, 14), (1500, 20)],  # (iteration, max lag)
+        "delay80": [(0, 4), (300, 8), (700, 12), (1000, 16)],
+    }
+    if name in ramps:
+        stages = ramps[name]
+        max_lag = 10 if stages is None else stages[-1][1]  # physics steps of 5 ms
+        # Each robot keeps its lag for ~5 s (the real lag is roughly constant).
         robot = cfg.scene.entities["robot"]
         actuators = tuple(
-            dataclasses.replace(a, delay_min_lag=0, delay_max_lag=10, delay_update_period=1000)
+            dataclasses.replace(a, delay_min_lag=0, delay_max_lag=max_lag, delay_update_period=1000)
             for a in robot.articulation.actuators
         )
         robot.articulation = dataclasses.replace(robot.articulation, actuators=actuators)
+        if stages is not None:
+            cfg.curriculum["delay_ramp"] = CurriculumTermCfg(
+                func=trotter_mdp.delay_curriculum,
+                params={"stages": [{"step": it * 24, "max_lag": lag} for it, lag in stages]},
+            )
         # Sensor pipeline: the state the policy sees is up to one policy step
         # (20 ms) old (ESP tick, USB, Python loop).
         for term in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel"):

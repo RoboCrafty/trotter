@@ -142,3 +142,26 @@ def knee_bird_bend(env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg) -> torch.T
     """
     knee = env.scene[asset_cfg.name].data.joint_pos[:, asset_cfg.joint_ids]
     return torch.sum(torch.clamp(-knee, min=0.0), dim=1)
+
+
+def delay_curriculum(
+    env: ManagerBasedRlEnv, env_ids: torch.Tensor, stages: list[dict[str, int]]
+) -> dict[str, torch.Tensor]:
+    """Raise the actuators' maximum command delay in stages:
+
+        params={"stages": [{"step": 0, "max_lag": 2}, {"step": 24_000, "max_lag": 10}]}
+
+    `max_lag` is in physics steps (5 ms each); `step` counts env steps (24
+    per PPO iteration, restarts at 0 on --agent.resume). The actuator config's
+    delay_max_lag must be the largest stage's value: it sizes the buffer, this
+    only narrows the range the lags are drawn from (each robot redraws its lag
+    every delay_update_period steps).
+    """
+    del env_ids
+    reached = [s for s in stages if env.common_step_counter >= s["step"]]
+    max_lag = reached[-1]["max_lag"] if reached else stages[0]["max_lag"]
+    for actuator in env.scene["robot"].actuators:
+        buffer = getattr(actuator, "_delay_buffer", None)
+        if buffer is not None:
+            buffer.max_lag = max(buffer.min_lag, min(max_lag, actuator.cfg.delay_max_lag))
+    return {"max_delay_ms": torch.tensor(float(max_lag * 5))}
