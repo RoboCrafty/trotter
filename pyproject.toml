@@ -25,6 +25,7 @@ dependencies = [
     # (e.g. 0.31) rejects. 0.24.0 is what microduck_rl uses.
     "wandb==0.24.0",
     "foxglove-sdk==0.31.0",
+    "better-actuator-models>=1.0.3",
 ]
 
 # Tells mjlab where our tasks are: on startup, mjlab imports every package in

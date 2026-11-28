@@ -72,6 +72,19 @@ wheels = [
 ]
 
 [[package]]
+name = "better-actuator-models"
+version = "1.0.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "colorama" },
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/33/f2/0cfafc514bc74e2f17e5a97211e6b68de11809a6fd7dcc80ccdc72dfb5bd/better_actuator_models-1.0.3.tar.gz", hash = "sha256:650d158cbdb4a5f03c54a7c81901092f713e28f6f34f08d420c3846b1fe5164e", size = 88249, upload-time = "2026-10-28T17:31:50.63Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c4/64/f977a947ae65bed5691fa686e85a096c2274a81a7f15ec678a0210f90241/better_actuator_models-1.0.3-py3-none-any.whl", hash = "sha256:a07edb53ce7f8901e707ef26cac70b355d3dfe3c46f8583f61b64e7edb287eb0", size = 118672, upload-time = "2026-10-28T17:31:49.262Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -1676,6 +1689,7 @@ name = "trotter-rl"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "better-actuator-models" },
     { name = "foxglove-sdk" },
     { name = "mjlab" },
     { name = "mujoco" },
@@ -1689,6 +1703,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "better-actuator-models", specifier = ">=1.0.3" },
     { name = "foxglove-sdk", specifier = "==0.31.0" },
     { name = "mjlab", specifier = "==1.3.0" },
     { name = "mujoco", specifier = "==3.10.0" },
