@@ -53,8 +53,8 @@ from mjlab.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
 
 from trotter_rl.tasks import mdp as trotter_mdp
 from trotter_rl.robot.trotter_constants import (
-    NO_BANK_COM_RAISE,
     TROTTER_ACTION_SCALE,
+    base_com_raise,
     get_spec,
     get_trotter_robot_cfg,
 )
@@ -531,7 +531,7 @@ def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
         robot = cfg.scene.entities["robot"]
         robot.spec_fn = functools.partial(get_spec, power_bank=False)
         x, y, z = robot.init_state.pos
-        robot.init_state = dataclasses.replace(robot.init_state, pos=(x, y, z + NO_BANK_COM_RAISE))
+        robot.init_state = dataclasses.replace(robot.init_state, pos=(x, y, z + base_com_raise(power_bank=False)))
         name, ramps = "delay80", {"delay80": [(0, 16)]}
     # No joint velocity for the actor: the servo's speed reading is ~20 ms
     # late (measured), so give the last 5 joint-angle readings (100 ms)
@@ -540,6 +540,16 @@ def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
     if name == "hist80":
         del cfg.observations["actor"].terms["joint_vel"]
         cfg.observations["actor"].terms["joint_pos"].history_length = 5
+        name, ramps = "delay80", {"delay80": [(0, 2), (300, 6), (700, 10), (1100, 16)]}
+    # Weighed masses: the printed parts are far lighter than the CAD's solid
+    # ones (1.19 kg with a 420 g bank instead of 1.74 kg; legs 13-21%
+    # lighter, base 668 g instead of 1113 g, so the bank is a bigger share and
+    # the center of mass 1.2 cm lower). Bank mounted, command delay to 80 ms.
+    if name == "real80":
+        robot = cfg.scene.entities["robot"]
+        robot.spec_fn = functools.partial(get_spec, real_masses=True)
+        x, y, z = robot.init_state.pos
+        robot.init_state = dataclasses.replace(robot.init_state, pos=(x, y, z + base_com_raise(real_masses=True)))
         name, ramps = "delay80", {"delay80": [(0, 2), (300, 6), (700, 10), (1100, 16)]}
     if name in ramps:
         stages = ramps[name]
