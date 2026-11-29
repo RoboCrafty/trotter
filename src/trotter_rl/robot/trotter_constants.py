@@ -22,7 +22,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from bam.mjlab import BamActuatorCfg
+from mjlab.actuator import DcMotorActuatorCfg
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.utils.spec_config import CollisionCfg
 
@@ -277,32 +277,55 @@ def _add_foot_sites(spec: mujoco.MjSpec) -> None:
 ##
 # Actuators (motors).
 ##
-# Each joint is an STS3215 servo: a position controller (target angle in, its
-# own P loop drives the motor). Modelled with BAM (Rhoban's "better actuator
-# models"): the servo's real control law (firmware P gain -> motor voltage),
-# the DC motor (back-EMF, torque constant, winding resistance), gearbox
-# friction that grows with load, and the rotor inertia.
+# Each joint is driven by an STS3215 servo. A hobby servo is a position
+# controller: you send a target angle and its internal loop pushes toward it.
+# The closest MuJoCo equivalent is a PD controller:
 #
-# Which parameters: BAM's bundled STS3215 m6 (identified on the 1:345 C001 at
-# 7.4 V). Our servos are C044 (1:191) and C046 (1:147), but replaying the real
-# robot's hanging sine logs (scripts/actuator_replay.py, log
-# sine_2026-11-28_22-52-47) it fits them best: joint angle RMS error
-# 0.3-3.5 deg, vs 0.6-4.3 for the previous hand-tuned DC motor model and
-# 1.3-4.6 for m6 scaled by gear ratio (src/trotter_rl/robot/bam_params). The
-# hanging test barely loads the servos: full-torque behaviour isn't checked.
+#     torque = stiffness * (target_angle - angle) - damping * velocity
 #
-# SERVO_P_GAIN must equal the gain set in the servos (servo_angles.py gain 32).
-SERVO_P_GAIN = 32
-# Command delay: policy output -> servo, measured ~30 ms on the real robot
-# (ESP32 tick, USB, Python loop, servo). 3-8 physics steps of 5 ms = 15-40 ms,
-# re-drawn every step (jitter), like microduck.
-TROTTER_ACTUATOR_CFG = BamActuatorCfg(
-    motor_name="feetech_sts3215_7_4V",
-    model="m6",
-    kp_fw=float(SERVO_P_GAIN),
+# clipped to the motor's torque limit. `DcMotorActuatorCfg` (below) computes
+# exactly that, with a speed-dependent torque limit like a real DC motor.
+#
+# The numbers below are reasonable first guesses, NOT measured values. Assumes
+# the 7.4V STS3215 (stall torque ~1.9 N*m). Getting these closer to the real
+# servo (system identification) matters a lot for sim-to-real later; for
+# learning to walk in simulation they're good enough.
+
+# Max torque [N*m] = stall torque of the 7.4V STS3215 (19.5 kg*cm). If yours
+# is the 12V version, use ~2.9.
+# For scale: standing on ONE leg, the hip roll joint needs ~1 N*m just to hold
+# the body up (~1 kg of robot, ~10 cm sideways from the hip axis).
+STS3215_EFFORT_LIMIT = 1.9
+# Proportional gain [N*m/rad]. Real servos hold position stiffly; at 30, holding
+# that 1 N*m one-leg load costs ~2 deg of sag. The servo hits full torque once
+# it's ~0.06 rad (~3.6 deg) away from its target.
+STS3215_STIFFNESS = 30.0
+# Derivative gain [N*m*s/rad]. Damps oscillation around the target.
+STS3215_DAMPING = 1.0
+# "Armature" [kg*m^2] is extra rotational inertia added to the joint. It models
+# the motor rotor spinning fast behind the gearbox, which the leg "feels" as
+# extra inertia. It also makes the simulation more numerically stable.
+STS3215_ARMATURE = 0.005
+# Constant friction torque [N*m] opposing motion (gearbox friction).
+STS3215_FRICTIONLOSS = 0.05
+# No-load speed [rad/s]: datasheet 0.222 s per 60 deg at 7.4 V.
+STS3215_NO_LOAD_SPEED = 4.7
+
+# A DC motor model instead of a plain position servo: the same PD control,
+# but the available torque falls with speed, from the full 1.9 N*m when the
+# joint is still to zero at 4.7 rad/s (a real motor's torque-speed curve).
+# Without it, the simulated joints had no speed limit at all, so faster
+# commands could teach leg swings the real servo can't do.
+TROTTER_ACTUATOR_CFG = DcMotorActuatorCfg(
+    # All six joints use the same servo, so one config covers all of them.
     target_names_expr=("joint_.*",),
-    delay_min_lag=3,
-    delay_max_lag=8,
+    stiffness=STS3215_STIFFNESS,
+    damping=STS3215_DAMPING,
+    effort_limit=STS3215_EFFORT_LIMIT,
+    saturation_effort=STS3215_EFFORT_LIMIT,
+    velocity_limit=STS3215_NO_LOAD_SPEED,
+    armature=STS3215_ARMATURE,
+    frictionloss=STS3215_FRICTIONLOSS,
 )
 
 ##

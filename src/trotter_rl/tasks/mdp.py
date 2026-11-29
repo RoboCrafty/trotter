@@ -7,49 +7,69 @@ in modules called `mdp`, so we do the same.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
-from mjlab.tasks.velocity.mdp.velocity_command import UniformVelocityCommand, UniformVelocityCommandCfg
 
 if TYPE_CHECKING:
     from mjlab.envs import ManagerBasedRlEnv
     from mjlab.managers.scene_entity_config import SceneEntityCfg
+    from mjlab.managers.curriculum_manager import CurriculumTermCfg
 
 
-class TurnInPlaceVelocityCommand(UniformVelocityCommand):
-    """mjlab's velocity command, plus a share of pure turn-in-place commands.
+class event_curriculum:
+    """Change an event's params in stages as training progresses.
 
-    Uniform sampling of (vx, vy, wz) almost never gives "turn, don't walk"
-    (~2% of commands), so that skill never gets trained. Here each resample
-    turns a fraction `rel_turn_in_place_envs` of the robots into a pure turn:
-    vx = vy = 0, |wz| uniform in `turn_in_place_range`, random direction.
+    mjlab has `reward_curriculum` and `termination_curriculum` but nothing for
+    events. This is the same idea for events, e.g. pushes that start at zero
+    and get stronger over time:
+
+        CurriculumTermCfg(
+            func=event_curriculum,
+            params={
+                "event_name": "push_robot",
+                "stages": [
+                    {"step": 0, "params": {"velocity_range": {}}},
+                    {"step": 24_000, "params": {"velocity_range": {"x": (-0.1, 0.1)}}},
+                ],
+            },
+        )
+
+    `step` counts environment steps (env.common_step_counter). With 24 steps
+    per PPO iteration, iteration N is step N * 24.
+
+    Only works for events whose params are read every time they fire
+    ("interval" and "reset" events). "startup" events run once at the very
+    beginning, so changing their params later has no effect.
+
+    It's a class (not a function) because it needs to remember things between
+    calls: mjlab builds it once with __init__, then calls it every time the
+    curriculum is updated.
     """
 
-    cfg: TurnInPlaceVelocityCommandCfg
+    def __init__(self, cfg: CurriculumTermCfg, env: ManagerBasedRlEnv):
+        self._term_cfg = env.event_manager.get_term_cfg(cfg.params["event_name"])
+        self._stages: list[dict[str, Any]] = cfg.params["stages"]
+        steps = [stage["step"] for stage in self._stages]
+        assert steps == sorted(steps), "Stages must be in increasing step order."
+        self._current = -1  # Index of the stage applied last.
 
-    def _resample_command(self, env_ids: torch.Tensor) -> None:
-        super()._resample_command(env_ids)
-        pick = torch.rand(len(env_ids), device=self.device) < self.cfg.rel_turn_in_place_envs
-        ids = env_ids[pick]
-        if len(ids) == 0:
-            return
-        rate = torch.empty(len(ids), device=self.device).uniform_(*self.cfg.turn_in_place_range)
-        sign = torch.where(torch.rand(len(ids), device=self.device) < 0.5, -1.0, 1.0)
-        self.vel_command_b[ids, :2] = 0.0
-        self.vel_command_b[ids, 2] = rate * sign
-        self.vel_command_w[ids] = self.vel_command_b[ids]
-
-
-@dataclass(kw_only=True)
-class TurnInPlaceVelocityCommandCfg(UniformVelocityCommandCfg):
-    rel_turn_in_place_envs: float = 0.15
-    turn_in_place_range: tuple[float, float] = (0.4, 1.0)  # |wz| [rad/s]
-
-    def build(self, env: ManagerBasedRlEnv) -> TurnInPlaceVelocityCommand:
-        return TurnInPlaceVelocityCommand(self, env)
+    def __call__(
+        self,
+        env: ManagerBasedRlEnv,
+        env_ids: torch.Tensor,
+        event_name: str,
+        stages: list[dict[str, Any]],
+    ) -> dict[str, torch.Tensor]:
+        del env_ids, event_name, stages  # Already stored in __init__.
+        # The latest stage whose step we've reached.
+        reached = [i for i, s in enumerate(self._stages) if env.common_step_counter >= s["step"]]
+        if reached and reached[-1] != self._current:
+            self._current = reached[-1]
+            self._term_cfg.params.update(self._stages[self._current]["params"])
+        # The returned values get logged (shows up in wandb/tensorboard).
+        return {"stage": torch.tensor(float(self._current))}
 
 
 class foot_flat:
