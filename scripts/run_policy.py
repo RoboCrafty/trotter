@@ -423,6 +423,14 @@ def main():
     ckpt = os.path.splitext(os.path.basename(args.checkpoint))[0]
     log_path = os.path.expanduser(time.strftime(f"~/servo_logs/policy_%Y-%m-%d_%H-%M-%S_{ckpt}.csv"))
     rows = []
+    # Written as it goes (flushed every 0.5 s), so a crash or a USB dropout
+    # loses at most the last half second.
+    log_file = open(log_path, "w", newline="")
+    log_writer = csv.writer(log_file)
+    log_writer.writerow(["t", "w_x", "w_y", "w_z", "g_x", "g_y", "g_z", *(f"q_{n}" for n in NAMES),
+                        *(f"dq_{n}" for n in NAMES), *(f"last_{n}" for n in NAMES), "cmd_vx", "cmd_vy",
+                        "cmd_wz", *(f"action_{n}" for n in NAMES), *(f"target_{n}" for n in NAMES), "esp_seq",
+                        "volts_min", "amps_total", "segment", "bus_us_max", "missing_ids"])
     t_start = next_tick = time.monotonic()
     tick = 0
     last_seq, stale = -1, 0
@@ -529,6 +537,9 @@ def main():
             rows.append([round(t, 4), *actor.round(4), *action.round(4), *target.round(2),
                          port.states[-1]["seq"], volts, round(amps, 3), segment,
                          bus_max, " ".join(map(str, missing_ids))])
+            log_writer.writerow(rows[-1])
+            if len(rows) % 25 == 0:
+                log_file.flush()
             if args.dry_run or tick % 25 == 0:
                 print(f"t {t:6.2f}  tilt {tilt:4.1f}  {volts:.1f} V {amps:4.1f} A  q {np.degrees(q).round(0)}  "
                       f"target {target.round(0)}")
@@ -540,19 +551,17 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        torque_off(port)
+        log_file.close()  # rows are already on disk (written every step)
+        print("Logged", len(rows), "steps to", log_path)
+        try:
+            torque_off(port)
+            print("Limp.")
+        except Exception as e:  # e.g. the ESP's USB dropped out: its watchdog goes limp within 1 s
+            print(f"Couldn't switch torque off ({e}); the ESP watchdog does it 1 s after the link is lost.")
         remote.state = "stopped (limp)"
-        print("Limp. Missed servo replies:", missed, f"(of {len(rows)} steps)")
+        print("Missed servo replies:", missed, f"(of {len(rows)} steps)")
         if getattr(port, "hello", None):
             print("ESP:", port.hello, "(retry = failed/total single-servo re-reads)")
-        with open(log_path, "w", newline="") as f:
-            wr = csv.writer(f)
-            wr.writerow(["t", "w_x", "w_y", "w_z", "g_x", "g_y", "g_z", *(f"q_{n}" for n in NAMES),
-                         *(f"dq_{n}" for n in NAMES), *(f"last_{n}" for n in NAMES), "cmd_vx", "cmd_vy",
-                         "cmd_wz", *(f"action_{n}" for n in NAMES), *(f"target_{n}" for n in NAMES), "esp_seq",
-                         "volts_min", "amps_total", "segment", "bus_us_max", "missing_ids"])
-            wr.writerows(rows)
-        print("Logged", len(rows), "steps to", log_path)
 
 
 if __name__ == "__main__":

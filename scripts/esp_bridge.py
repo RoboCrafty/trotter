@@ -83,8 +83,13 @@ class EspPort:
     # --- background threads ---
     def _heartbeat(self):
         while self.alive:
-            with self.write_lock:
-                self.ser.write(frame(F_PING))
+            try:
+                with self.write_lock:
+                    self.ser.write(frame(F_PING))
+            except (serial.SerialException, OSError):
+                print("ESP USB link lost (the ESP switches the servos limp after 1 s)")
+                self.alive = False
+                return
             time.sleep(0.2)
 
     def _reader(self):
