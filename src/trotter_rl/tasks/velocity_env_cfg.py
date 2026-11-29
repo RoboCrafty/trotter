@@ -49,6 +49,7 @@ from mjlab.sensor import (
     TerrainHeightSensorCfg,
 )
 from mjlab.tasks.velocity import mdp
+from mjlab.utils.noise import UniformNoiseCfg
 from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
 from mjlab.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
 
@@ -545,6 +546,42 @@ def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
     if name == "hist80":
         del cfg.observations["actor"].terms["joint_vel"]
         cfg.observations["actor"].terms["joint_pos"].history_length = 5
+        name, ramps = "delay80", {"delay80": [(0, 2), (300, 6), (700, 10), (1100, 16)]}
+    # Overnight 2026-11-29 (Robot V10), names are "-"-joined features. The
+    # real robot's policy (delay80 2999) stands still, then throws kicks:
+    # during them the gyro jumps up to +-3 rad/s from one step to the next
+    # while gravity barely moves (vibration, not rotation). In sim the same
+    # policy shows exactly that signature (thigh actions p95 ~2.8) once the
+    # gyro gets +-3 rad/s noise; trained noise was only +-0.2.
+    # noisy:  realistic sensor noise (gyro +-1.5 rad/s, gravity +-0.08,
+    #         joint angle +-0.02 rad).
+    # novel:  no joint velocity, the last 5 joint angles instead.
+    # nogyro: no gyro for the actor, the last 3 gravity readings and joint
+    #         angles instead (the vibrating signal can't drive it at all).
+    # servo:  each servo's stiffness, damping and torque limit +-25% (mixed
+    #         C044/C046 servos, gain setting, supply sag).
+    features = set(name.split("-"))
+    if features <= {"noisy", "novel", "nogyro", "servo"}:
+        actor = cfg.observations["actor"].terms
+        if "noisy" in features:
+            actor["base_ang_vel"].noise = UniformNoiseCfg(n_min=-1.5, n_max=1.5)
+            actor["projected_gravity"].noise = UniformNoiseCfg(n_min=-0.08, n_max=0.08)
+            actor["joint_pos"].noise = UniformNoiseCfg(n_min=-0.02, n_max=0.02)
+        if "novel" in features:
+            del actor["joint_vel"]
+            actor["joint_pos"].history_length = 5
+        if "nogyro" in features:
+            del actor["base_ang_vel"]
+            actor["projected_gravity"].history_length = 3
+            actor["joint_pos"].history_length = max(actor["joint_pos"].history_length, 3)
+        if "servo" in features:
+            cfg.events["servo_gains"] = EventTermCfg(
+                mode="startup", func=envs_mdp.dr.pd_gains,
+                params={"kp_range": (0.75, 1.25), "kd_range": (0.75, 1.25),
+                        "asset_cfg": SceneEntityCfg("robot")})
+            cfg.events["servo_torque"] = EventTermCfg(
+                mode="startup", func=envs_mdp.dr.effort_limits,
+                params={"effort_limit_range": (0.75, 1.25), "asset_cfg": SceneEntityCfg("robot")})
         name, ramps = "delay80", {"delay80": [(0, 2), (300, 6), (700, 10), (1100, 16)]}
     if name in ramps:
         stages = ramps[name]
