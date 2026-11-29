@@ -34,6 +34,7 @@ Every run is logged to ~/servo_logs/policy_<time>.csv.
 """
 
 import argparse
+import collections
 import csv
 import http.server
 import json
@@ -200,13 +201,40 @@ def load_policy(path, variant):
     runner.load(path, load_cfg={"actor": True}, strict=True, map_location="cpu")
     policy = runner.get_inference_policy(device="cpu")
     om = env.unwrapped.observation_manager
-    assert om.active_terms["actor"] == ["base_ang_vel", "projected_gravity", "joint_pos", "joint_vel",
-                                        "actions", "command"], om.active_terms["actor"]
+    # Actor terms and history lengths of this variant (e.g. novel: no
+    # joint_vel, 5 joint angles; nogyro: no base_ang_vel, 3 gravity readings).
+    layout = [(name, cfg.observations["actor"].terms[name].history_length or 1)
+              for name in om.active_terms["actor"]]
+    assert {n for n, _ in layout} <= {"base_ang_vel", "projected_gravity", "joint_pos", "joint_vel",
+                                      "actions", "command"}, layout
     robot = env.unwrapped.scene["robot"]
     assert list(robot.joint_names) == [f"joint_{n}" for n in NAMES], robot.joint_names
     assert torch.all(robot.data.default_joint_pos == 0)
     obs = env.get_observations()  # reused as the input container (actor + critic)
-    return policy, obs
+    print("Policy inputs:", ", ".join(f"{n} x{h}" if h > 1 else n for n, h in layout))
+    return policy, obs, ActorInput(layout)
+
+
+class ActorInput:
+    """Builds the actor vector like mjlab: terms in order; a term with
+    history holds its last h readings, oldest first (filled with the first
+    reading after a reset)."""
+
+    def __init__(self, layout):
+        self.layout = layout
+        self.hist = {}
+
+    def reset(self):
+        self.hist = {}
+
+    def __call__(self, values):
+        parts = []
+        for name, h in self.layout:
+            v = np.asarray(values[name], dtype=np.float32)
+            buf = self.hist.setdefault(name, collections.deque([v] * h, maxlen=h))
+            buf.append(v)
+            parts.extend(buf)
+        return np.concatenate(parts)
 
 
 def sync_write_targets(port, angles_deg):
@@ -281,7 +309,7 @@ def main():
 
     remote = Remote()
     print("Loading", os.path.basename(args.checkpoint))
-    policy, obs = load_policy(args.checkpoint, args.variant)
+    policy, obs, actor_input = load_policy(args.checkpoint, args.variant)
     port = open_port()
     time.sleep(0.3)
     n0 = len(port.states)
@@ -411,6 +439,7 @@ def main():
         print("Resuming: standing up in 1 s...")
         stand_up(1.0)
         last_action = np.zeros(6)
+        actor_input.reset()
         segment += 1
         last_seq, stale = -1, 0
         remote.state = "running"
@@ -457,7 +486,8 @@ def main():
                 continue
             q = np.radians([st[n]["angle"] for n in NAMES])
             dq = np.array([st[n]["speed"] for n in NAMES])
-            actor = np.concatenate([w, g, q, dq, last_action, command]).astype(np.float32)
+            actor = actor_input({"base_ang_vel": w, "projected_gravity": g, "joint_pos": q,
+                                 "joint_vel": dq, "actions": last_action, "command": command})
             obs["actor"][0] = torch.from_numpy(actor)
             with torch.no_grad():
                 action = policy(obs)[0].numpy().astype(np.float64)
