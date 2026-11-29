@@ -543,6 +543,8 @@ def main():
         torque_off(port)
         remote.state = "stopped (limp)"
         print("Limp. Missed servo replies:", missed, f"(of {len(rows)} steps)")
+        if getattr(port, "hello", None):
+            print("ESP:", port.hello, "(retry = failed/total single-servo re-reads)")
         with open(log_path, "w", newline="") as f:
             wr = csv.writer(f)
             wr.writerow(["t", "w_x", "w_y", "w_z", "g_x", "g_y", "g_z", *(f"q_{n}" for n in NAMES),

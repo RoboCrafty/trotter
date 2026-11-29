@@ -47,6 +47,7 @@ const uint8_t STATE_REG = 56, STATE_LEN = 15;
 enum { F_RAW = 1, F_PING = 3, F_HELLO = 4, F_STATE = 5, F_SYNCW = 6 };
 
 uint32_t seq = 0, next_tick = 0, last_host_ms = 0, wd_trips = 0, imu_retry_ms = 0;
+uint32_t retries = 0, retry_fails = 0;  // single-servo re-reads after a bad sync-read reply
 uint16_t syncw_count = 0;
 bool host_seen = false, imu_ok = false;
 uint8_t syncw[256];
@@ -140,6 +141,25 @@ uint8_t servo_sync_read(uint8_t out[][STATE_LEN]) {
   return mask;
 }
 
+// Single read of STATE_REG..+STATE_LEN from one servo (retry after a bad
+// sync-read reply). Returns true and fills out if a valid packet came back.
+bool servo_read_one(uint8_t id, uint8_t *out) {
+  uint8_t pkt[8] = {0xFF, 0xFF, id, 4, 0x02, STATE_REG, STATE_LEN, 0};
+  pkt[7] = ~(pkt[2] + pkt[3] + pkt[4] + pkt[5] + pkt[6]);
+  bus_send(pkt, sizeof(pkt));
+  const int each = 6 + STATE_LEN;
+  uint8_t buf[each];
+  Serial2.setTimeout(1);
+  int m = Serial2.readBytes(buf, each);
+  Serial2.setTimeout(3);
+  if (m != each || buf[0] != 0xFF || buf[1] != 0xFF || buf[2] != id || buf[3] != STATE_LEN + 2) return false;
+  uint8_t s = 0;
+  for (int k = 2; k < each - 1; k++) s += buf[k];
+  if ((uint8_t)~s != buf[each - 1]) return false;
+  memcpy(out, buf + 5, STATE_LEN);
+  return true;
+}
+
 void raw_transfer(const uint8_t *p, int n) {
   bus_send(p, n);
   uint8_t out[255];
@@ -186,8 +206,9 @@ void handle_frame(uint8_t type, const uint8_t *data, uint8_t len) {
     raw_len = len;
   } else if (type == F_PING) {
     char text[64];
-    int k = snprintf(text, sizeof(text), "trotter-esp32 v2 %u Hz wd=%u imu=%d",
-                     (unsigned)(1000000 / TICK_US), (unsigned)wd_trips, imu_ok);
+    int k = snprintf(text, sizeof(text), "trotter-esp32 v2 %u Hz wd=%u imu=%d retry=%u/%u",
+                     (unsigned)(1000000 / TICK_US), (unsigned)wd_trips, imu_ok,
+                     (unsigned)retry_fails, (unsigned)retries);
     send_frame(F_HELLO, (uint8_t *)text, k);
   }
 }
@@ -217,6 +238,15 @@ void tick() {
   uint8_t out[120] = {0};
   uint8_t servos[N_SERVOS][STATE_LEN] = {{0}};
   uint8_t mask = servo_sync_read(servos);
+  // A servo whose sync-read reply was missing or garbled (seen on knee_right
+  // under load: the reply arrives in time but fails the checksum): ask it
+  // once more on its own (~0.3 ms).
+  for (int i = 0; i < N_SERVOS; i++) {
+    if (mask & (1 << i)) continue;
+    retries++;
+    if (servo_read_one(i + 1, servos[i])) mask |= 1 << i;
+    else retry_fails++;
+  }
   uint16_t bus_us = micros() - t_start;
   bool ok = imu_read(out + 13);
   uint16_t tick_us = micros() - t_start;
