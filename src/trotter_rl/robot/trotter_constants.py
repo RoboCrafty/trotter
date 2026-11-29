@@ -37,115 +37,14 @@ TROTTER_XML: Path = (
 assert TROTTER_XML.exists(), f"Robot XML not found: {TROTTER_XML}"
 
 
-# base_link's inertial without the power bank and its holder (0.45 kg in front
-# of and below the base), from robot.xml before commit 1e97d34 (CAD frame).
-BASE_INERTIAL_NO_BANK = {
-    "pos": [0.131805, -0.100096, 0.173903],
-    "mass": 0.661855,
-    "fullinertia": [0.00190925, 0.00318529, 0.00189617, -5.49175e-06, 4.16156e-06, -3.99393e-05],
-}
-
-
-# Real (weighed) masses [kg]. The CAD assumes solid parts; the printed parts
-# are far lighter (CAD total 1.74 kg). Per body: printed parts + the servo it
-# carries (~50 g each; the CAD mesh "main" is a servo). Left = right.
-REAL_MASSES = {
-    "hip": 0.019 + 0.050,          # hip housing + servo
-    "thigh": 0.053 + 0.050,        # upper leg + knee servo
-    "lower_leg": 0.072 + 0.018,    # lower leg + foot
-}
-REAL_BASE_REST = 0.116 + 2 * 0.050  # base + the two servos in it
-REAL_BANK_HOLDER = 0.032
-REAL_POWER_BANK = 0.420  # ASSUMED, not weighed yet
-
-
-def _inertia_matrix(full):
-    ixx, iyy, izz, ixy, ixz, iyz = full
-    return np.array([[ixx, ixy, ixz], [ixy, iyy, iyz], [ixz, iyz, izz]])
-
-
-def _shift(inertia, mass, d):
-    """Parallel axis: inertia about the CoM -> about a point at offset d from it."""
-    d = np.asarray(d)
-    return inertia + mass * (np.dot(d, d) * np.eye(3) - np.outer(d, d))
-
-
-def _apply_real_masses(spec: mujoco.MjSpec, power_bank: bool) -> None:
-    """Replace the CAD masses with the weighed ones (before _reframe_base).
-
-    Leg bodies: mass set, inertia scaled by the same factor, CoM kept. Base:
-    split into "rest" (CAD without bank) and bank + holder (the difference
-    of the two CAD versions), each scaled to its real mass, then combined.
-    """
-    for body in spec.bodies:
-        name = body.name
-        kind = ("hip" if name.startswith("hip") else "thigh" if name.startswith("thigh")
-                else "lower_leg" if name.startswith("lower_leg") else None)
-        if kind is None:
-            continue
-        k = REAL_MASSES[kind] / body.mass
-        body.mass = REAL_MASSES[kind]
-        body.fullinertia = [v * k for v in body.fullinertia]
-
-    base = spec.body("base_link")
-    m_a, c_a = BASE_INERTIAL_NO_BANK["mass"], np.array(BASE_INERTIAL_NO_BANK["pos"])
-    i_a = _inertia_matrix(BASE_INERTIAL_NO_BANK["fullinertia"])
-    parts = [(REAL_BASE_REST, c_a, i_a * REAL_BASE_REST / m_a)]
-    if power_bank:
-        # Bank and holder as solid boxes (center and size in the base's CAD
-        # frame, from their meshes). Subtracting the two CAD inertials
-        # doesn't give a valid inertia (the CAD versions don't match exactly).
-        for mass, center, size in (
-            (REAL_POWER_BANK, [0.1304, -0.1456, 0.0710], [0.082, 0.129, 0.026]),
-            (REAL_BANK_HOLDER, [0.1309, -0.1454, 0.0677], [0.119, 0.050, 0.030]),
-        ):
-            x, y, z = size
-            box = mass / 12 * np.diag([y * y + z * z, x * x + z * z, x * x + y * y])
-            parts.append((mass, np.array(center), box))
-    m = sum(p[0] for p in parts)
-    c = sum(p[0] * p[1] for p in parts) / m
-    inertia = sum(_shift(p[2], p[0], p[1] - c) for p in parts)
-    base.mass, base.ipos = m, c.tolist()
-    base.fullinertia = [inertia[0, 0], inertia[1, 1], inertia[2, 2], inertia[0, 1], inertia[0, 2], inertia[1, 2]]
-
-
-def _inertial_spec(power_bank: bool, real_masses: bool) -> mujoco.MjSpec:
-    """The XML with the bank removed and/or real masses set (CAD frame)."""
-    spec = mujoco.MjSpec.from_file(str(TROTTER_XML))
-    if not power_bank:
-        base = spec.body("base_link")
-        base.ipos = BASE_INERTIAL_NO_BANK["pos"]
-        base.mass = BASE_INERTIAL_NO_BANK["mass"]
-        base.fullinertia = BASE_INERTIAL_NO_BANK["fullinertia"]
-        for geom in list(base.geoms):
-            if geom.meshname in ("power_bank", "power_bank_holder"):
-                spec.delete(geom)
-    if real_masses:
-        _apply_real_masses(spec, power_bank)
-
-    return spec
-
-
-def base_com_raise(power_bank: bool = True, real_masses: bool = False) -> float:
-    """How much higher the base's center of mass (= the base frame origin,
-    see _reframe_base) sits than in the CAD with the bank [m]: add it to the
-    initial height."""
-    return _inertial_spec(power_bank, real_masses).body("base_link").ipos[2] - 0.116128
-
-
-def get_spec(power_bank: bool = True, real_masses: bool = False) -> mujoco.MjSpec:
+def get_spec() -> mujoco.MjSpec:
     """Load the robot XML as an MjSpec.
 
     MjSpec is MuJoCo's *editable* model: like the XML file, but as Python objects
     you can modify before compiling. mjlab takes this spec, adds motors, the
     terrain, sensors etc. to it, and only then compiles it into a model.
-
-    power_bank=False: the robot without the power bank and its holder (e.g.
-    powered by cable): base mass/inertia from before they were added, and
-    their geoms removed.
-    real_masses=True: the weighed masses (REAL_MASSES) instead of the CAD's.
     """
-    spec = _inertial_spec(power_bank, real_masses)
+    spec = mujoco.MjSpec.from_file(str(TROTTER_XML))
 
     # onshape-to-robot writes its own <position> actuators (kp=50) into the XML.
     # We want mjlab to own the motors (defined below, in Python), so we delete
@@ -153,12 +52,77 @@ def get_spec(power_bank: bool = True, real_masses: bool = False) -> mujoco.MjSpe
     for actuator in list(spec.actuators):
         spec.delete(actuator)
 
+    _fix_export(spec)
     _reframe_base(spec)
     _add_imu(spec)
     _add_head_camera(spec)
     _name_collision_geoms(spec)
     _add_foot_sites(spec)
     return spec
+
+
+# Joint axes (CAD frame, zero pose) that the real servos' signs
+# (scripts/servo_angles.py) and all earlier policies were set up with.
+_JOINT_AXES_CAD = {
+    "thigh": np.array([-1.0, 0.0, 0.0]),
+    "hip": np.array([0.0, -0.985, 0.174]),
+    "knee": np.array([1.0, 0.0, 0.0]),
+}
+
+
+def _fix_export(spec: mujoco.MjSpec) -> None:
+    """Make the export independent of how the Onshape mates happen to be set up.
+
+    - A freejoint on the base if the export has none (without it mjlab
+      welds the robot to the world).
+    - Joint names by leg: each leg's hip and knee joints get the side of
+      the thigh joint in the same chain (the Onshape mate names of the hip
+      roll joints were swapped between the legs in V10).
+    - Joint directions: an axis pointing the other way than _JOINT_AXES_CAD
+      (the mate's direction flipped in Onshape) is turned back, with its
+      range mirrored, so a positive angle still means what it meant before.
+    - Knee range: a knee without a range gets the other knee's.
+    """
+    base = spec.body("base_link")
+    if not any(j.type == mujoco.mjtJoint.mjJNT_FREE for j in base.joints):
+        base.add_freejoint(name="base_link_freejoint")
+
+    def chain_joints(body):
+        yield from body.joints
+        for child in body.bodies:
+            yield from chain_joints(child)
+
+    renames = []
+    for hip in base.bodies:
+        joints = list(chain_joints(hip))
+        side = next(j.name.rsplit("_", 1)[1] for j in joints if j.name.startswith("joint_thigh_"))
+        for j in joints:
+            kind = j.name.split("_")[1]
+            renames.append((j, f"joint_{kind}_{side}"))
+    for j, _ in renames:
+        j.name = "tmp_" + j.name
+    for j, name in renames:
+        j.name = name
+
+    model = spec.compile()
+    data = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, data)
+    for j in spec.joints:
+        if j.type != mujoco.mjtJoint.mjJNT_HINGE:
+            continue
+        if np.dot(data.xaxis[model.joint(j.name).id], _JOINT_AXES_CAD[j.name.split("_")[1]]) < 0:
+            j.axis = -np.array(j.axis)
+            j.range = [-j.range[1], -j.range[0]]
+
+    def has_range(j):  # limited="auto" (the export's default): limited if a range is given
+        return j.limited == mujoco.mjtLimited.mjLIMITED_TRUE or (
+            j.limited == mujoco.mjtLimited.mjLIMITED_AUTO and j.range[0] < j.range[1])
+
+    knees = [j for j in spec.joints if j.name.startswith("joint_knee_")]
+    limited = [j for j in knees if has_range(j)]
+    for j in knees:
+        if not has_range(j) and limited:
+            j.limited, j.range = mujoco.mjtLimited.mjLIMITED_TRUE, list(limited[0].range)
 
 
 def _quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -437,11 +401,11 @@ TROTTER_ACTUATOR_CFG = DcMotorActuatorCfg(
 # feet forward/back away from under the hips.
 #
 # `pos` is where the base frame's origin starts, i.e. the base's center of mass
-# (see _reframe_base). In the zero pose it sits 0.343 m above the lowest foot
-# point, so 0.35 m starts the robot with its feet ~6 mm above the floor.
+# (see _reframe_base). In the zero pose it sits 0.335 m above the lowest foot
+# point (V10), so 0.34 m starts the robot with its feet ~5 mm above the floor.
 
 INIT_STATE = EntityCfg.InitialStateCfg(
-    pos=(0.0, 0.0, 0.35),
+    pos=(0.0, 0.0, 0.34),
     joint_pos={".*": 0.0},
     joint_vel={".*": 0.0},
 )

@@ -30,11 +30,12 @@ Read mjlab's recipe next to this file:
 """
 
 import dataclasses
-import functools
 import math
 import os
 
 from mjlab.envs import ManagerBasedRlEnvCfg
+from mjlab.envs import mdp as envs_mdp
+from mjlab.managers.event_manager import EventTermCfg
 from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers.curriculum_manager import CurriculumTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
@@ -54,8 +55,6 @@ from mjlab.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
 from trotter_rl.tasks import mdp as trotter_mdp
 from trotter_rl.robot.trotter_constants import (
     TROTTER_ACTION_SCALE,
-    base_com_raise,
-    get_spec,
     get_trotter_robot_cfg,
 )
 
@@ -228,7 +227,22 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         1: (-0.015, 0.015),  # y [m]
         2: (-0.015, 0.015),  # z [m]
     }
-    # Note: these three are "startup" events: each robot gets its random value
+    # Link masses: each body (base and every leg link) gets its own random
+    # mass, +-10%, inertia scaled with it (the weighed masses aren't exact,
+    # and the printed parts' infill varies). pseudo_inertia rebuilds each
+    # body's inertial from the defaults, CoM included, so it has to run
+    # BEFORE base_com or it would undo the CoM shift: put it first.
+    mass_event = EventTermCfg(
+        mode="startup",
+        func=envs_mdp.dr.pseudo_inertia,
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=(".*",)),
+            # mass and inertia scale by exp(2 alpha): 0.9 .. 1.1
+            "alpha_range": (math.log(0.9) / 2, math.log(1.1) / 2),
+        },
+    )
+    cfg.events = {"link_mass": mass_event, **cfg.events}
+    # Note: these "startup" events: each robot gets its random value
     # once, when training starts. That's why they can't be ramped up by a
     # curriculum (they never run again). They're mild, so it's fine.
 
@@ -524,15 +538,6 @@ def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
         "delay100": [(0, 2), (300, 6), (700, 10), (1100, 14), (1500, 20)],  # (iteration, max lag)
         "delay80": [(0, 4), (300, 8), (700, 12), (1000, 16)],
     }
-    # No power bank (robot powered by cable): 0.45 kg less, center of mass
-    # ~4 cm further back and ~6 cm higher. Policies trained with the bank
-    # over-correct on the real robot without it. Command delay 0-80 ms.
-    if name == "nobank80":
-        robot = cfg.scene.entities["robot"]
-        robot.spec_fn = functools.partial(get_spec, power_bank=False)
-        x, y, z = robot.init_state.pos
-        robot.init_state = dataclasses.replace(robot.init_state, pos=(x, y, z + base_com_raise(power_bank=False)))
-        name, ramps = "delay80", {"delay80": [(0, 16)]}
     # No joint velocity for the actor: the servo's speed reading is ~20 ms
     # late (measured), so give the last 5 joint-angle readings (100 ms)
     # instead and let the policy work out velocity itself. From scratch,
@@ -540,16 +545,6 @@ def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
     if name == "hist80":
         del cfg.observations["actor"].terms["joint_vel"]
         cfg.observations["actor"].terms["joint_pos"].history_length = 5
-        name, ramps = "delay80", {"delay80": [(0, 2), (300, 6), (700, 10), (1100, 16)]}
-    # Weighed masses: the printed parts are far lighter than the CAD's solid
-    # ones (1.19 kg with a 420 g bank instead of 1.74 kg; legs 13-21%
-    # lighter, base 668 g instead of 1113 g, so the bank is a bigger share and
-    # the center of mass 1.2 cm lower). Bank mounted, command delay to 80 ms.
-    if name == "real80":
-        robot = cfg.scene.entities["robot"]
-        robot.spec_fn = functools.partial(get_spec, real_masses=True)
-        x, y, z = robot.init_state.pos
-        robot.init_state = dataclasses.replace(robot.init_state, pos=(x, y, z + base_com_raise(real_masses=True)))
         name, ramps = "delay80", {"delay80": [(0, 2), (300, 6), (700, 10), (1100, 16)]}
     if name in ramps:
         stages = ramps[name]
