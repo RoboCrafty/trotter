@@ -52,77 +52,12 @@ def get_spec() -> mujoco.MjSpec:
     for actuator in list(spec.actuators):
         spec.delete(actuator)
 
-    _fix_export(spec)
     _reframe_base(spec)
     _add_imu(spec)
     _add_head_camera(spec)
     _name_collision_geoms(spec)
     _add_foot_sites(spec)
     return spec
-
-
-# Joint axes (CAD frame, zero pose) that the real servos' signs
-# (scripts/servo_angles.py) and all earlier policies were set up with.
-_JOINT_AXES_CAD = {
-    "thigh": np.array([-1.0, 0.0, 0.0]),
-    "hip": np.array([0.0, -0.985, 0.174]),
-    "knee": np.array([1.0, 0.0, 0.0]),
-}
-
-
-def _fix_export(spec: mujoco.MjSpec) -> None:
-    """Make the export independent of how the Onshape mates happen to be set up.
-
-    - A freejoint on the base if the export has none (without it mjlab
-      welds the robot to the world).
-    - Joint names by leg: each leg's hip and knee joints get the side of
-      the thigh joint in the same chain (the Onshape mate names of the hip
-      roll joints were swapped between the legs in V10).
-    - Joint directions: an axis pointing the other way than _JOINT_AXES_CAD
-      (the mate's direction flipped in Onshape) is turned back, with its
-      range mirrored, so a positive angle still means what it meant before.
-    - Knee range: a knee without a range gets the other knee's.
-    """
-    base = spec.body("base_link")
-    if not any(j.type == mujoco.mjtJoint.mjJNT_FREE for j in base.joints):
-        base.add_freejoint(name="base_link_freejoint")
-
-    def chain_joints(body):
-        yield from body.joints
-        for child in body.bodies:
-            yield from chain_joints(child)
-
-    renames = []
-    for hip in base.bodies:
-        joints = list(chain_joints(hip))
-        side = next(j.name.rsplit("_", 1)[1] for j in joints if j.name.startswith("joint_thigh_"))
-        for j in joints:
-            kind = j.name.split("_")[1]
-            renames.append((j, f"joint_{kind}_{side}"))
-    for j, _ in renames:
-        j.name = "tmp_" + j.name
-    for j, name in renames:
-        j.name = name
-
-    model = spec.compile()
-    data = mujoco.MjData(model)
-    mujoco.mj_kinematics(model, data)
-    for j in spec.joints:
-        if j.type != mujoco.mjtJoint.mjJNT_HINGE:
-            continue
-        if np.dot(data.xaxis[model.joint(j.name).id], _JOINT_AXES_CAD[j.name.split("_")[1]]) < 0:
-            j.axis = -np.array(j.axis)
-            j.range = [-j.range[1], -j.range[0]]
-
-    def has_range(j):  # limited="auto" (the export's default): limited if a range is given
-        return j.limited == mujoco.mjtLimited.mjLIMITED_TRUE or (
-            j.limited == mujoco.mjtLimited.mjLIMITED_AUTO and j.range[0] < j.range[1])
-
-    knees = [j for j in spec.joints if j.name.startswith("joint_knee_")]
-    limited = [j for j in knees if has_range(j)]
-    for j in knees:
-        if not has_range(j) and limited:
-            j.limited, j.range = mujoco.mjtLimited.mjLIMITED_TRUE, list(limited[0].range)
 
 
 def _quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
