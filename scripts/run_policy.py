@@ -426,6 +426,8 @@ def main():
     t_start = next_tick = time.monotonic()
     tick = 0
     last_seq, stale = -1, 0
+    missed = {n: 0 for n in NAMES}  # replies a servo didn't give, whole run
+    missing_run, last_good = {n: 0 for n in NAMES}, {}
     segment = 0  # +1 after every pause
     at_limit = 0  # policy steps in a row with a target past the limits
     last_imu_seq = -1
@@ -469,8 +471,19 @@ def main():
             if stale >= 3:  # no new data from the ESP for 60 ms (another program on the port?)
                 print("ESP data stopped (is servo_web.py still running?)"); break
             st = read_state(port)
-            if any(st[n] is None for n in NAMES):
-                pause(f"lost servo replies: {[n for n in NAMES if st[n] is None]}")
+            # A servo that misses a reply: use its last reading for up to 5
+            # steps (100 ms), then pause. Counted per servo (printed on exit).
+            for n in NAMES:
+                if st[n] is None:
+                    missed[n] += 1
+                    missing_run[n] += 1
+                    st[n] = last_good.get(n)
+                else:
+                    missing_run[n] = 0
+                    last_good[n] = st[n]
+            gone = [n for n in NAMES if st[n] is None or missing_run[n] > 5]
+            if gone:
+                pause(f"lost servo replies: {gone} (missed so far: {dict(missed)})")
                 continue
             imu = list(port.imu)
             g = grav.update(imu)
@@ -521,7 +534,7 @@ def main():
     finally:
         torque_off(port)
         remote.state = "stopped (limp)"
-        print("Limp.")
+        print("Limp. Missed servo replies:", missed, f"(of {len(rows)} steps)")
         with open(log_path, "w", newline="") as f:
             wr = csv.writer(f)
             wr.writerow(["t", "w_x", "w_y", "w_z", "g_x", "g_y", "g_z", *(f"q_{n}" for n in NAMES),
