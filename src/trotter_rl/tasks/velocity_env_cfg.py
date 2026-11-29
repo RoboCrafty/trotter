@@ -49,9 +49,10 @@ from mjlab.sensor import (
     TerrainHeightSensorCfg,
 )
 from mjlab.tasks.velocity import mdp
-from mjlab.utils.noise import UniformNoiseCfg
 from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
 from mjlab.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
+
+from bam.mjlab import bam_init
 
 from trotter_rl.tasks import mdp as trotter_mdp
 from trotter_rl.robot.trotter_constants import (
@@ -196,6 +197,14 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     twist.rel_heading_envs = 0.0
     twist.rel_forward_envs = 0.0
     twist.viz.z_offset = 0.25  # Height of the command arrow above the base.
+    # Turning in place: with uniform sampling only ~2% of commands are a turn
+    # with (almost) no walking, and our delay-trained policies never learned
+    # to turn (0 rad/s at 0.5 and 1.0 commanded). Like microduck: 15% of the
+    # commands are a pure turn, 0.4-1.0 rad/s either way.
+    cfg.commands["twist"] = trotter_mdp.TurnInPlaceVelocityCommandCfg(
+        **{f.name: getattr(twist, f.name) for f in dataclasses.fields(twist)},
+        rel_turn_in_place_envs=0.15,
+    )
 
     ##
     # Observations: what the policy sees.
@@ -212,6 +221,12 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # No terrain scan on flat ground (we removed the sensor above).
     del cfg.observations["actor"].terms["height_scan"]
     del cfg.observations["critic"].terms["height_scan"]
+    # The state the policy sees on the real robot is up to one policy step
+    # (20 ms) old (ESP tick, USB, Python loop): 0-1 step, re-drawn every ~5 s.
+    for term in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel"):
+        obs_term = cfg.observations["actor"].terms[term]
+        obs_term.delay_min_lag, obs_term.delay_max_lag = 0, 1
+        obs_term.delay_update_period = 250
 
     ##
     # Events: resets and randomization.
@@ -229,7 +244,7 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         2: (-0.015, 0.015),  # z [m]
     }
     # Link masses: each body (base and every leg link) gets its own random
-    # mass, +-10%, inertia scaled with it (the weighed masses aren't exact,
+    # mass, +-5% (microduck's range), inertia scaled with it (the weighed masses aren't exact,
     # and the printed parts' infill varies). pseudo_inertia rebuilds each
     # body's inertial from the defaults, CoM included, so it has to run
     # BEFORE base_com or it would undo the CoM shift: put it first.
@@ -238,19 +253,26 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         func=envs_mdp.dr.pseudo_inertia,
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=(".*",)),
-            # mass and inertia scale by exp(2 alpha): 0.9 .. 1.1
-            "alpha_range": (math.log(0.9) / 2, math.log(1.1) / 2),
+            # mass and inertia scale by exp(2 alpha): 0.95 .. 1.05
+            "alpha_range": (math.log(0.95) / 2, math.log(1.05) / 2),
         },
     )
     cfg.events = {"link_mass": mass_event, **cfg.events}
+    # BAM writes each robot's joint friction into the model: those fields must
+    # be per-robot (this startup event makes mjlab allocate them that way).
+    cfg.events["bam_init"] = EventTermCfg(func=bam_init, mode="startup")
     # Note: these "startup" events: each robot gets its random value
     # once, when training starts. That's why they can't be ramped up by a
     # curriculum (they never run again). They're mild, so it's fine.
 
-    # Random pushes every 1-3 s, by suddenly changing the base velocity. They
-    # start at ZERO and are ramped up by the curriculum (see below), so the
-    # policy first learns to walk and only then to handle pushes.
-    cfg.events["push_robot"].params["velocity_range"] = {}
+    # Random pushes, by suddenly changing the base velocity: +-0.3 m/s forward
+    # and sideways only, every 3-6 s, from the start (microduck's setting; the
+    # recipe's +-0.5 m/s plus vertical and rotational pushes every 1-3 s
+    # "trains a permanently nervous gait"). Before, our pushes ramped up to
+    # +-0.3 in x/y/z plus rotations every 1-3 s; turning tracking halved when
+    # they reached full strength (iteration 3000, runs of 2026-11-29).
+    cfg.events["push_robot"].interval_range_s = (3.0, 6.0)
+    cfg.events["push_robot"].params["velocity_range"] = {"x": (-0.3, 0.3), "y": (-0.3, 0.3)}
 
     ##
     # Rewards.
@@ -435,6 +457,7 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     )
 
     # A curriculum changes the task during training, from easy to hard.
+    # One PPO iteration = 24 env steps, so "step": 500 * 24 = iteration 500.
     # The recipe's two curricula don't fit: one raises the command speed up to
     # 3 m/s, the other makes rough terrain harder (we're on flat ground).
     # No speed curriculum: the command ranges set above stay fixed. Widening
@@ -443,20 +466,6 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # widening at 2000, falls jumped after the one at 4000).
     cfg.curriculum.pop("command_vel")
     cfg.curriculum.pop("terrain_levels")
-
-    # Ours: ramp up the pushes. One PPO iteration = 24 env steps, so
-    # "step": 500 * 24 means "from iteration 500 on".
-    full_push = {
-        "x": (-0.3, 0.3),  # [m/s] Trotter walks at up to ~0.3 m/s
-        "y": (-0.3, 0.3),
-        "z": (-0.2, 0.2),
-        "roll": (-0.3, 0.3),  # [rad/s]
-        "pitch": (-0.3, 0.3),
-        "yaw": (-0.5, 0.5),
-    }
-
-    def scaled(factor: float) -> dict[str, tuple[float, float]]:
-        return {k: (lo * factor, hi * factor) for k, (lo, hi) in full_push.items()}
 
     # Smoothness: raise the action_rate_l2 penalty step by step (recipe: -0.1).
     # Policies so far chattered (actions flipping every step, ~20% of the
@@ -477,18 +486,6 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             ],
         },
     )
-    cfg.curriculum["push_strength"] = CurriculumTermCfg(
-        func=trotter_mdp.event_curriculum,
-        params={
-            "event_name": "push_robot",
-            "stages": [
-                {"step": 0, "params": {"velocity_range": {}}},  # learn to walk first
-                {"step": 500 * 24, "params": {"velocity_range": scaled(1 / 3)}},
-                {"step": 1500 * 24, "params": {"velocity_range": scaled(2 / 3)}},
-                {"step": 3000 * 24, "params": {"velocity_range": full_push}},
-            ],
-        },
-    )
 
     ##
     # Viewer.
@@ -496,13 +493,11 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.viewer.body_name = BASE_BODY  # The camera follows this body.
     cfg.viewer.distance = 1.0
 
-    ##
-    # Sweep variants: TROTTER_VARIANT=<name> applies one of these on top of
-    # the config above (see train.slurm). Unset = the base config.
-    ##
-    variant = os.environ.get("TROTTER_VARIANT", "")
-    if variant:
-        _apply_variant(cfg, variant)
+    # The TROTTER_VARIANT experiments (delay curricula, history, no gyro,
+    # big sensor noise) are gone; tag variants-2026-11-29 has them (needed
+    # to play checkpoints from 2026-11-28/29).
+    if os.environ.get("TROTTER_VARIANT"):
+        raise ValueError("TROTTER_VARIANT experiments were removed: check out tag variants-2026-11-29")
 
     ##
     # Play mode (watching a trained policy).
@@ -518,93 +513,3 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         cfg.terminations.pop("illegal_contact")
 
     return cfg
-
-
-
-
-
-def _apply_variant(cfg: ManagerBasedRlEnvCfg, name: str) -> None:
-    """Sweep variants, each a change from the base config. Past sweeps
-    (air-time windows and ramps, a gait clock) are in the git history."""
-    # The real robot (ESP32 bridge, scripts/run_policy.py) reaches its
-    # targets ~30-40 ms later than the simulated servos: the policy's
-    # corrections land late, overshoot and the swing grows. Simulated with
-    # the best policy standing: joint swing 8 deg with no delay, 31 deg at
-    # 30 ms, 54 deg at 40 ms (the real robot: 50-80 deg).
-    # delay:    fine-tune of payload_front 4000, command delay 0-50 ms.
-    # delay100: from scratch, max command delay ramped 10 -> 100 ms.
-    # delay80:  resumed from an early checkpoint, max ramped 20 -> 80 ms.
-    ramps = {
-        "delay": None,
-        "delay100": [(0, 2), (300, 6), (700, 10), (1100, 14), (1500, 20)],  # (iteration, max lag)
-        "delay80": [(0, 4), (300, 8), (700, 12), (1000, 16)],
-    }
-    # No joint velocity for the actor: the servo's speed reading is ~20 ms
-    # late (measured), so give the last 5 joint-angle readings (100 ms)
-    # instead and let the policy work out velocity itself. From scratch,
-    # command delay ramped up to 80 ms.
-    if name == "hist80":
-        del cfg.observations["actor"].terms["joint_vel"]
-        cfg.observations["actor"].terms["joint_pos"].history_length = 5
-        name, ramps = "delay80", {"delay80": [(0, 2), (300, 6), (700, 10), (1100, 16)]}
-    # Overnight 2026-11-29 (Robot V10), names are "-"-joined features. The
-    # real robot's policy (delay80 2999) stands still, then throws kicks:
-    # during them the gyro jumps up to +-3 rad/s from one step to the next
-    # while gravity barely moves (vibration, not rotation). In sim the same
-    # policy shows exactly that signature (thigh actions p95 ~2.8) once the
-    # gyro gets +-3 rad/s noise; trained noise was only +-0.2.
-    # noisy:  realistic sensor noise (gyro +-1.5 rad/s, gravity +-0.08,
-    #         joint angle +-0.02 rad).
-    # novel:  no joint velocity, the last 5 joint angles instead.
-    # nogyro: no gyro for the actor, the last 3 gravity readings and joint
-    #         angles instead (the vibrating signal can't drive it at all).
-    # servo:  each servo's stiffness, damping and torque limit +-25% (mixed
-    #         C044/C046 servos, gain setting, supply sag).
-    features = set(name.split("-"))
-    if features <= {"noisy", "novel", "nogyro", "servo"}:
-        actor = cfg.observations["actor"].terms
-        if "noisy" in features:
-            actor["base_ang_vel"].noise = UniformNoiseCfg(n_min=-1.5, n_max=1.5)
-            actor["projected_gravity"].noise = UniformNoiseCfg(n_min=-0.08, n_max=0.08)
-            actor["joint_pos"].noise = UniformNoiseCfg(n_min=-0.02, n_max=0.02)
-        if "novel" in features:
-            del actor["joint_vel"]
-            actor["joint_pos"].history_length = 5
-        if "nogyro" in features:
-            del actor["base_ang_vel"]
-            actor["projected_gravity"].history_length = 3
-            actor["joint_pos"].history_length = max(actor["joint_pos"].history_length, 3)
-        if "servo" in features:
-            cfg.events["servo_gains"] = EventTermCfg(
-                mode="startup", func=envs_mdp.dr.pd_gains,
-                params={"kp_range": (0.75, 1.25), "kd_range": (0.75, 1.25),
-                        "asset_cfg": SceneEntityCfg("robot")})
-            cfg.events["servo_torque"] = EventTermCfg(
-                mode="startup", func=envs_mdp.dr.effort_limits,
-                params={"effort_limit_range": (0.75, 1.25), "asset_cfg": SceneEntityCfg("robot")})
-        name, ramps = "delay80", {"delay80": [(0, 2), (300, 6), (700, 10), (1100, 16)]}
-    if name in ramps:
-        stages = ramps[name]
-        max_lag = 10 if stages is None else stages[-1][1]  # physics steps of 5 ms
-        # Each robot keeps its lag for ~5 s (the real lag is roughly constant).
-        robot = cfg.scene.entities["robot"]
-        actuators = tuple(
-            dataclasses.replace(a, delay_min_lag=0, delay_max_lag=max_lag, delay_update_period=1000)
-            for a in robot.articulation.actuators
-        )
-        robot.articulation = dataclasses.replace(robot.articulation, actuators=actuators)
-        if stages is not None:
-            cfg.curriculum["delay_ramp"] = CurriculumTermCfg(
-                func=trotter_mdp.delay_curriculum,
-                params={"stages": [{"step": it * 24, "max_lag": lag} for it, lag in stages]},
-            )
-        # Sensor pipeline: the state the policy sees is up to one policy step
-        # (20 ms) old (ESP tick, USB, Python loop).
-        for term in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel"):
-            if term not in cfg.observations["actor"].terms:
-                continue
-            obs_term = cfg.observations["actor"].terms[term]
-            obs_term.delay_min_lag, obs_term.delay_max_lag = 0, 1
-            obs_term.delay_update_period = 250
-        return
-    raise ValueError(f"unknown TROTTER_VARIANT {name!r}")

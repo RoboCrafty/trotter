@@ -9,9 +9,10 @@ model, and plots commanded / real / simulated angle for every joint:
     uv run python scripts/actuator_replay.py sine_2026-11-28_15-00-00.csv
     uv run python scripts/actuator_replay.py log.csv --models current m1 m6 --kp 16
 
-Models: "current" = the DC motor model training uses now (trotter_constants),
+Models: "current" = the servo model training uses now (trotter_constants),
 "m1".."m6" = BAM's identified STS3215 models (Rhoban's better-actuator-models,
-measured on the same servo at 7.4 V). --kp is the servos' firmware P gain
+measured on the 1:345 C001 at 7.4 V), "scaled" = m6 scaled to our gear
+ratios (src/trotter_rl/robot/bam_params: C044 1:191, C046 1:147). --kp is the servos' firmware P gain
 (the BAM models need it; check yours with servo_angles.py).
 
 Prints, per joint and model, the RMS error to the real angle and the
@@ -40,7 +41,8 @@ from trotter_rl.robot.trotter_constants import TROTTER_ARTICULATION, get_spec
 
 JOINTS = ("thigh_left", "hip_left", "knee_left", "thigh_right", "hip_right", "knee_right")
 DT = 0.005  # physics step [s], the same as training
-COLORS = {"current": "#e8a33d", "m1": "#4a90d9", "m6": "#2ca05a"}
+PARAMS_DIR = os.path.join(os.path.dirname(__file__), "..", "src", "trotter_rl", "robot", "bam_params")
+COLORS = {"current": "#e8a33d", "m1": "#4a90d9", "m6": "#2ca05a", "scaled": "#c0392b"}
 
 
 def load_log(path):
@@ -70,6 +72,14 @@ def simulate(model, kp, t_cmd, cmd, start_pos):
     """Joint angles [rad] of the simulated robot at every physics step."""
     if model == "current":
         articulation = TROTTER_ARTICULATION
+    elif model == "scaled":  # BAM m6 scaled to each servo's gear ratio (C044 1:191, C046 1:147)
+        groups = {"c044": ("joint_thigh_left", "joint_hip_left", "joint_knee_left", "joint_hip_right"),
+                  "c046": ("joint_thigh_right", "joint_knee_right")}
+        actuators = tuple(
+            BamActuatorCfg(json_path=os.path.join(PARAMS_DIR, f"sts3215_{g}_m6.json"),
+                           target_names_expr=names, kp_fw=float(kp))
+            for g, names in groups.items())
+        articulation = EntityArticulationInfoCfg(actuators=actuators)
     else:
         bam = BamActuatorCfg(motor_name="feetech_sts3215_7_4V", model=model,
                              target_names_expr=("joint_.*",), kp_fw=float(kp))

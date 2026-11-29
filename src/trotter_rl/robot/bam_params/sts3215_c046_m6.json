@@ -1,0 +1,23 @@
+{
+    "kt": 0.5433973183387778,
+    "error_gain_ratio": 1.1616979929275297,
+    "R": 2.753421214375944,
+    "armature": 0.003914998911263794,
+    "q_offset": 0.0,
+    "max_velocity": 11.959422757373215,
+    "command_delay": 0.0049807526194816515,
+    "friction_base": 0.022716179112679157,
+    "friction_stribeck": 1.8139894796473607e-05,
+    "load_friction_motor": 0.044912012282132555,
+    "load_friction_external": 0.24355483356616028,
+    "load_friction_motor_stribeck": 0.00012448975632695385,
+    "load_friction_external_stribeck": 0.1422905635963302,
+    "load_friction_motor_quad": 0.017824866920757982,
+    "load_friction_external_quad": 0.007989184417751925,
+    "dtheta_stribeck": 0.8710352892608916,
+    "alpha": 9.93094944677977,
+    "friction_viscous": 0.0051125481618170595,
+    "model": "m6",
+    "actuator": "sts3215",
+    "scaled_from": "feetech_sts3215_7_4V/m6 (1:345) x gear ratio 0.426"
+}
