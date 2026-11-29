@@ -428,6 +428,7 @@ def main():
     last_seq, stale = -1, 0
     missed = {n: 0 for n in NAMES}  # replies a servo didn't give, whole run
     missing_run, last_good = {n: 0 for n in NAMES}, {}
+    last_logged_seq = -1
     segment = 0  # +1 after every pause
     at_limit = 0  # policy steps in a row with a target past the limits
     last_imu_seq = -1
@@ -519,8 +520,15 @@ def main():
             t = time.monotonic() - t_start
             volts = min(st[n]["volts"] for n in NAMES)
             amps = sum(st[n]["current"] for n in NAMES)
+            # ESP ticks since the last step: slowest servo-bus time, and which
+            # servo ids were missing in any of them (diagnosing lost replies).
+            fresh_states = [x for x in list(port.states)[-12:] if x["seq"] > last_logged_seq]
+            last_logged_seq = port.states[-1]["seq"]
+            bus_max = max((x["bus_us"] for x in fresh_states), default=0)
+            missing_ids = sorted({i for x in fresh_states for i in range(1, 7) if i not in x["servos"]})
             rows.append([round(t, 4), *actor.round(4), *action.round(4), *target.round(2),
-                         port.states[-1]["seq"], volts, round(amps, 3), segment])
+                         port.states[-1]["seq"], volts, round(amps, 3), segment,
+                         bus_max, " ".join(map(str, missing_ids))])
             if args.dry_run or tick % 25 == 0:
                 print(f"t {t:6.2f}  tilt {tilt:4.1f}  {volts:.1f} V {amps:4.1f} A  q {np.degrees(q).round(0)}  "
                       f"target {target.round(0)}")
@@ -540,7 +548,7 @@ def main():
             wr.writerow(["t", "w_x", "w_y", "w_z", "g_x", "g_y", "g_z", *(f"q_{n}" for n in NAMES),
                          *(f"dq_{n}" for n in NAMES), *(f"last_{n}" for n in NAMES), "cmd_vx", "cmd_vy",
                          "cmd_wz", *(f"action_{n}" for n in NAMES), *(f"target_{n}" for n in NAMES), "esp_seq",
-                         "volts_min", "amps_total", "segment"])
+                         "volts_min", "amps_total", "segment", "bus_us_max", "missing_ids"])
             wr.writerows(rows)
         print("Logged", len(rows), "steps to", log_path)
 
