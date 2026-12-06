@@ -122,3 +122,19 @@ def knee_bird_bend(env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg) -> torch.T
     """
     knee = env.scene[asset_cfg.name].data.joint_pos[:, asset_cfg.joint_ids]
     return torch.sum(torch.clamp(-knee, min=0.0), dim=1)
+
+
+def standing_joint_motion(
+    env: ManagerBasedRlEnv, command_name: str, asset_cfg: SceneEntityCfg, threshold: float = 0.05
+) -> torch.Tensor:
+    """Penalize moving the joints while the command is (nearly) zero.
+
+    Cost = sum over joints of velocity^2 [rad^2/s^2], only for robots whose command
+    (vx, vy, yaw) is shorter than `threshold`. Zero while walking or turning, so it
+    never taxes a step that was asked for. The policies of 2026-12-06 marched in
+    place at a zero command with a cost of 14-19 here (nothing asked for that).
+    """
+    command = env.command_manager.get_command(command_name)
+    standing = torch.linalg.norm(command[:, :3], dim=1) < threshold
+    joint_vel = env.scene[asset_cfg.name].data.joint_vel[:, asset_cfg.joint_ids]
+    return standing.float() * torch.sum(torch.square(joint_vel), dim=1)

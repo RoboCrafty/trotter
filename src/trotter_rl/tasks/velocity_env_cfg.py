@@ -448,6 +448,15 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         params={"sensor_name": feet_ground.name, "foot_geoms": FOOT_GEOMS},
     )
 
+    # Don't march in place at a zero command (see trotter_mdp.standing_joint_motion).
+    # Marching policies cost 14-19 here; at -0.03 that is 0.4-0.55 per step, about a
+    # fifth of what tracking pays (the same scale as foot_flat).
+    cfg.rewards["standing_joint_motion"] = RewardTermCfg(
+        func=trotter_mdp.standing_joint_motion,
+        weight=-0.03,
+        params={"command_name": "twist", "asset_cfg": SceneEntityCfg("robot", joint_names=(r".*",))},
+    )
+
     # A curriculum changes the task during training, from easy to hard.
     # One PPO iteration = 24 env steps, so "step": 500 * 24 = iteration 500.
     # The recipe's two curricula don't fit: one raises the command speed up to
