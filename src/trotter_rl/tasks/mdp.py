@@ -12,7 +12,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
+from mjlab.tasks.velocity.mdp import variable_posture
 from mjlab.tasks.velocity.mdp.velocity_command import UniformVelocityCommand, UniformVelocityCommandCfg
+from mjlab.utils.lab_api.string import resolve_matching_names_values
 
 if TYPE_CHECKING:
     from mjlab.envs import ManagerBasedRlEnv
@@ -139,6 +141,44 @@ def feet_air_time_progress(
     yaw_progress = torch.clamp(robot.root_link_ang_vel_b[:, 2] * cmd_yaw / cmd_yaw.square().clamp(min=1e-6), 0.0, 1.0)
     progress = (lin_progress * lin_active + yaw_progress * yaw_active) / (lin_active + yaw_active).clamp(min=1.0)
     return reward * (floor + (1.0 - floor) * progress)
+
+
+class trotter_posture(variable_posture):
+    """mjlab's `variable_posture`, with a looser tolerance for chosen joints while sidestepping or turning.
+
+    Hip roll is tight (0.08 rad, 4.6 deg) so walking forward can't swing the legs
+    outward (a stiff "broken leg" walk, see velocity_env_cfg.py). But sidestepping
+    and turning (no hip yaw joint) need hip roll: a 5 cm sideways step is ~15 deg.
+    When the command has a sideways part (|vy| >= 0.05) or a turn (|yaw| >= 0.1),
+    the `std_walking_lateral` tolerances replace `std_walking`. Standing and
+    running (>= 1.5 m/s total) keep their own.
+    """
+
+    def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRlEnv):
+        super().__init__(cfg, env)
+        asset = env.scene[cfg.params["asset_cfg"].name]
+        _, joint_names = asset.find_joints(cfg.params["asset_cfg"].joint_names)
+        _, _, std_lateral = resolve_matching_names_values(
+            data=cfg.params["std_walking_lateral"], list_of_strings=joint_names
+        )
+        self.std_walking_lateral = torch.tensor(std_lateral, device=env.device, dtype=torch.float32)
+
+    def __call__(  # noqa: PLR0913
+        self, env, std_standing, std_walking, std_running, std_walking_lateral, asset_cfg, command_name,
+        walking_threshold: float = 0.5, running_threshold: float = 1.5,
+    ) -> torch.Tensor:
+        del std_standing, std_walking, std_running, std_walking_lateral  # Built in __init__.
+        asset = env.scene[asset_cfg.name]
+        command = env.command_manager.get_command(command_name)
+        total_speed = torch.norm(command[:, :2], dim=1) + command[:, 2].abs()
+        standing = (total_speed < walking_threshold).float().unsqueeze(1)
+        running = (total_speed >= running_threshold).float().unsqueeze(1)
+        walking = 1.0 - standing - running
+        lateral = ((command[:, 1].abs() >= 0.05) | (command[:, 2].abs() >= 0.1)).float().unsqueeze(1)
+        std_w = self.std_walking * (1.0 - lateral) + self.std_walking_lateral * lateral
+        std = self.std_standing * standing + std_w * walking + self.std_running * running
+        error_squared = torch.square(asset.data.joint_pos[:, asset_cfg.joint_ids] - self.default_joint_pos[:, asset_cfg.joint_ids])
+        return torch.exp(-torch.mean(error_squared / (std**2), dim=1))
 
 
 def knee_bird_bend(env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:
