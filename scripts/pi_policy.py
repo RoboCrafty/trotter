@@ -40,7 +40,11 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from servo_angles import JOINTS, TORQUE_ENABLE, open_port, read_state, send, torque_off, write_reg  # noqa: E402
 
-from gamepad import start_gamepad
+try:
+    from gamepad import start_gamepad
+except ImportError as e:  # e.g. python3-evdev missing: the phone page and Enter still work
+    print("No gamepad support:", e)
+    start_gamepad = None
 
 NAMES = list(JOINTS)  # simulation joint order (checked against the export)
 GOAL_POSITION, ACCEL_REG = 42, 41
@@ -493,7 +497,8 @@ def main():
     print(f"Policy {meta['checkpoint']}: inputs " + ", ".join(
         f"{n} x{h}" if h > 1 else n for n, _, h in meta["layout"]))
     web = Web()
-    start_gamepad(web, MAX_CMD)
+    if start_gamepad:
+        start_gamepad(web, MAX_CMD)
     rot = load_imu_rotation()
 
     for attempt in range(10):
