@@ -415,7 +415,11 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # settled into fast hopping. Only active when moving is
     # commanded. Uses the grounded variant: nothing while both feet are in
     # the air, so hopping doesn't pay double.
-    cfg.rewards["air_time"].func = trotter_mdp.feet_air_time_grounded
+    # Scaled by progress along the command (trotter_mdp.feet_air_time_progress):
+    # the 2026-12-06 runs marched in place because stepping paid more than
+    # tracking (air_time 1.37 vs linear tracking 0.78 per episode) and needed no
+    # motion. Now marching earns 25%, moving at the commanded speed earns 100%.
+    cfg.rewards["air_time"].func = trotter_mdp.feet_air_time_progress
     cfg.rewards["air_time"].weight = 3.0
     cfg.rewards["air_time"].params["threshold_min"] = 0.125
     cfg.rewards["air_time"].params["threshold_max"] = 0.4

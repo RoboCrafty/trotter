@@ -111,6 +111,36 @@ def feet_air_time_grounded(env: ManagerBasedRlEnv, sensor_name: str, **kwargs) -
     return reward * grounded.float()
 
 
+def feet_air_time_progress(
+    env: ManagerBasedRlEnv, sensor_name: str, command_name: str, floor: float = 0.25, **kwargs
+) -> torch.Tensor:
+    """`feet_air_time_grounded`, scaled by how much of the command the robot actually achieves.
+
+    Before, stepping paid the same whether the robot moved or not, so marching in
+    place (which the 2026-12-06 runs did) earned more than velocity tracking did
+    (air_time 1.37 vs linear tracking 0.78 per episode). Now the reward is
+    multiplied by floor + (1 - floor) * progress, where progress (0..1) is the
+    fraction of the command achieved in its own direction:
+      - linear (forward, backward, sideways): v . c / |c|^2, if |c| >= 0.05 m/s
+      - turning: w * c_yaw / c_yaw^2, if |c_yaw| >= 0.1 rad/s
+    averaged over whichever of the two the command asks for. Marching in place
+    earns `floor`; moving at the commanded speed earns the full reward. The
+    floor keeps young policies, which can't move yet, stepping at all (a hard
+    cut-off made policies freeze before).
+    """
+    reward = feet_air_time_grounded(env, sensor_name, command_name=command_name, **kwargs)
+    command = env.command_manager.get_command(command_name)
+    robot = env.scene["robot"].data
+    cmd_lin, cmd_yaw = command[:, :2], command[:, 2]
+    lin_sq = torch.sum(cmd_lin**2, dim=1)
+    lin_active = (lin_sq >= 0.05**2).float()
+    lin_progress = torch.clamp(torch.sum(robot.root_link_lin_vel_b[:, :2] * cmd_lin, dim=1) / lin_sq.clamp(min=1e-6), 0.0, 1.0)
+    yaw_active = (cmd_yaw.abs() >= 0.1).float()
+    yaw_progress = torch.clamp(robot.root_link_ang_vel_b[:, 2] * cmd_yaw / cmd_yaw.square().clamp(min=1e-6), 0.0, 1.0)
+    progress = (lin_progress * lin_active + yaw_progress * yaw_active) / (lin_active + yaw_active).clamp(min=1.0)
+    return reward * (floor + (1.0 - floor) * progress)
+
+
 def knee_bird_bend(env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:
     """Penalize bending the knees the "bird" way (negative angle).
 
