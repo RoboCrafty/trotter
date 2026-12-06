@@ -190,7 +190,9 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     twist.ranges.lin_vel_x = (-0.4, 0.4)
     twist.ranges.lin_vel_y = (-0.3, 0.3)
     twist.ranges.ang_vel_z = (-1.0, 1.0)
-    twist.rel_standing_envs = 0.1
+    # 30% stand-still robots (was 10%): all three runs of 2026-12-06 march in place at a
+    # zero command (feet up ~40% of the time, knees +-12 deg) and barely follow commands.
+    twist.rel_standing_envs = 0.3
     # The recipe also has "heading" mode (the command is a direction to face,
     # converted into a turn rate) and "forward only" robots (meant for stairs).
     # We want plain velocity commands, exactly like a joystick, so turn those off.
