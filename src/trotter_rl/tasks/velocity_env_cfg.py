@@ -434,19 +434,6 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     ##
     # Curriculum.
     ##
-    # Human-like knees: penalize bending them the bird way (negative angle;
-    # see trotter_mdp.knee_bird_bend). On the V8 leg, policies swung the shin
-    # forward by 7-18 deg in every swing, because that geometry lifted the
-    # foot more per degree the bird way. The crouched V9 leg favors the human
-    # way by itself; this keeps it that way. At -4, checkpoint 1250's gait pays
-    # ~0.36 per step (about a quarter of what air_time pays), so stepping with
-    # the human knee clearly wins; the human way costs nothing.
-    cfg.rewards["knee_bird_bend"] = RewardTermCfg(
-        func=trotter_mdp.knee_bird_bend,
-        weight=-4.0,
-        params={"asset_cfg": SceneEntityCfg("robot", joint_names=(r"joint_knee_.*",))},
-    )
-
     # Keep the soles flat on the ground in stance (see trotter_mdp.foot_flat).
     # Checkpoint 2750 stood on the outer edges at ~12 deg: 2 x 0.043 x 5 =
     # 0.43 per step, about a fifth of what tracking pays.
