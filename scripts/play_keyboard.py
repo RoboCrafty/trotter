@@ -18,6 +18,10 @@ Run (macOS needs mjpython for the native viewer):
 
     uv run mjpython scripts/play_keyboard.py model_2400.pt
 
+Add --controller to drive with a PS4 controller instead (pair it with the Mac
+over Bluetooth; needs `uv pip install pygame`): right stick walks and turns,
+left stick sidesteps, like the robot's gamepad.py.
+
 Add --foxglove to also stream to Foxglove (connect to ws://localhost:8765):
 joint states, policy actions, the command, base state, foot contacts, and
 two cameras (the robot's head camera and one following the robot).
@@ -110,6 +114,92 @@ class KeyboardCommand:
         # "\r" + padding: overwrite one status line instead of scrolling.
         print(f"\rcmd  x {c['x']:+.2f} m/s   y {c['y']:+.2f} m/s   "
               f"yaw {c['yaw']:+.2f} rad/s     ", end="", flush=True)
+
+
+# Full-stick command for --controller: the training ranges (the keyboard may go
+# past them on purpose; a stick is too easy to push to the end by accident).
+STICK_MAX = {"x": 0.4, "y": 0.3, "yaw": 1.0}
+DEADZONE = 0.10  # ignore stick movement smaller than this (drift)
+
+
+class GamepadCommand:
+    """Same layout as the robot's gamepad (scripts/gamepad.py), for testing in the viewer.
+
+        Right stick  up/down    walk forward / backward
+        Right stick  left/right turn in place
+        Left stick   left/right sidestep
+
+    macOS only: reads the controller through SDL (pygame). Pair it with this computer first
+    (hold Share + PS until the light bar flashes, then pick "Wireless
+    Controller" in the Bluetooth settings). It can only be connected to one
+    device: disconnect it from the Pi. Needs pygame (uv pip install pygame).
+    """
+
+    def __init__(self):
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")  # no window, only the controller
+        os.environ.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")  # the viewer has the focus
+        import pygame
+        from pygame._sdl2 import controller
+        self._pg, self._controller = pygame, controller
+        pygame.display.init()
+        controller.init()
+        self.cmd = [0.0, 0.0, 0.0]
+        self._lock = threading.Lock()
+        threading.Thread(target=self._read_loop, daemon=True).start()
+
+    def restore_terminal(self):
+        pass  # the terminal is never changed
+
+    def get(self) -> list[float]:
+        with self._lock:
+            return list(self.cmd)
+
+    @staticmethod
+    def _shape(v: float) -> float:
+        """Deadzone, rescaled so a full stick still gives 1.0."""
+        if abs(v) < DEADZONE:
+            return 0.0
+        return (abs(v) - DEADZONE) / (1 - DEADZONE) * (1 if v > 0 else -1)
+
+    def _read_loop(self):
+        pg, ctl = self._pg, self._controller
+        pad, last_shown, gone_since = None, None, None
+        while True:
+            pg.event.pump()
+            if pad is not None:
+                # Lost only if it stays "not attached" for a full second (a single
+                # hiccup, e.g. while the sim is busy, shouldn't drop the controller).
+                if pad.attached():
+                    gone_since = None
+                else:
+                    gone_since = gone_since or time.monotonic()
+                    if time.monotonic() - gone_since > 1.0:
+                        print(f"\rController lost (SDL sees {ctl.get_count()} controllers); looking again" + " " * 10)
+                        pad, gone_since = None, None
+            if pad is None:
+                with self._lock:
+                    self.cmd = [0.0, 0.0, 0.0]  # no controller: stand
+                for i in range(ctl.get_count()):
+                    if ctl.is_controller(i):
+                        pad = ctl.Controller(i)
+                        print(f"\rController connected: {pad.name}" + " " * 30)
+                        break
+                if pad is None:
+                    time.sleep(0.5)
+                    continue
+            ctl.update()
+            axis = lambda a: pad.get_axis(a) / 32768.0  # -1..1, stick up/left = negative
+            vx = -self._shape(axis(pg.CONTROLLER_AXIS_RIGHTY)) * STICK_MAX["x"]     # up = forward
+            vy = -self._shape(axis(pg.CONTROLLER_AXIS_LEFTX)) * STICK_MAX["y"]      # right = step right
+            wz = -self._shape(axis(pg.CONTROLLER_AXIS_RIGHTX)) * STICK_MAX["yaw"]   # right = turn right
+            cmd = [round(vx, 2) + 0.0, round(vy, 2) + 0.0, round(wz, 2) + 0.0]  # + 0.0: no "-0.00"
+            with self._lock:
+                self.cmd = cmd
+            if cmd != last_shown:
+                last_shown = cmd
+                print(f"\rcmd  x {cmd[0]:+.2f} m/s   y {cmd[1]:+.2f} m/s   "
+                      f"yaw {cmd[2]:+.2f} rad/s     ", end="", flush=True)
+            time.sleep(0.01)
 
 
 class FoxgloveStreamer:
@@ -236,6 +326,8 @@ def main():
     parser.add_argument("checkpoint", help="path to a model_<N>.pt file")
     parser.add_argument("--task", default="Trotter-Velocity-Flat")
     parser.add_argument("--foxglove", action="store_true", help="stream to Foxglove")
+    parser.add_argument("--controller", action="store_true",
+                        help="drive with a PS4 controller (sticks) instead of the keyboard")
     parser.add_argument("--variant", help="sweep variant (TROTTER_VARIANT) the checkpoint "
                         "was trained with, if it changes what the policy observes")
     args = parser.parse_args()
@@ -263,7 +355,7 @@ def main():
     policy = runner.get_inference_policy(device="cpu")
 
     streamer = FoxgloveStreamer(env) if args.foxglove else None
-    keyboard = KeyboardCommand()
+    keyboard = GamepadCommand() if args.controller else KeyboardCommand()
     twist = env.unwrapped.command_manager.get_term("twist")
 
     def keyboard_policy(obs):
@@ -276,7 +368,8 @@ def main():
             streamer.publish(action, command)
         return action
 
-    print(__doc__.split("\n\n")[2])  # The key list.
+    if not args.controller:
+        print(__doc__.split("\n\n")[2])  # The key list.
     try:
         NativeMujocoViewer(env, keyboard_policy).run()
     finally:
