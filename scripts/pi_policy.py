@@ -40,12 +40,14 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from servo_angles import JOINTS, TORQUE_ENABLE, open_port, read_state, send, torque_off, write_reg  # noqa: E402
 
+from gamepad import start_gamepad
+
 NAMES = list(JOINTS)  # simulation joint order (checked against the export)
 GOAL_POSITION, ACCEL_REG = 42, 41
 POLICY_DT = 0.02  # 50 Hz, as trained
 MAX_TILT = 35.0  # deg: past this it's falling
 TARGET_LIMITS = {"thigh": (-100.0, 100.0), "hip": (-45.0, 45.0), "knee": (-100.0, 60.0)}  # deg
-MAX_CMD = (0.3, 0.2, 1.0)  # vx [m/s], vy [m/s], yaw rate [rad/s] at full stick
+MAX_CMD = (0.5, 0.5, 1.5)  # vx [m/s], vy [m/s], yaw rate [rad/s] at full stick
 REMOTE_PORT, DASH_PORT = 8002, 8003
 IMU_CAL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "imu_calibration_pi.json")
 
@@ -491,6 +493,7 @@ def main():
     print(f"Policy {meta['checkpoint']}: inputs " + ", ".join(
         f"{n} x{h}" if h > 1 else n for n, _, h in meta["layout"]))
     web = Web()
+    start_gamepad(web, MAX_CMD)
     rot = load_imu_rotation()
 
     for attempt in range(10):
