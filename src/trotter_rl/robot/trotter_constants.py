@@ -52,80 +52,11 @@ def get_spec() -> mujoco.MjSpec:
     for actuator in list(spec.actuators):
         spec.delete(actuator)
 
-    _reframe_base(spec)
     _add_imu(spec)
     _add_head_camera(spec)
     _name_collision_geoms(spec)
     _add_foot_sites(spec)
     return spec
-
-
-def _quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    out = np.zeros(4)
-    mujoco.mju_mulQuat(out, a, b)
-    return out
-
-
-def _rotate(quat: np.ndarray, vec: np.ndarray) -> np.ndarray:
-    out = np.zeros(3)
-    mujoco.mju_rotVecQuat(out, vec, quat)
-    return out
-
-
-# Rotation from the CAD base frame to the frame mjlab expects: -90 deg about Z.
-# (MuJoCo quaternions are [w, x, y, z].)
-_CAD_TO_MJLAB = np.array([np.cos(-np.pi / 4), 0.0, 0.0, np.sin(-np.pi / 4)])
-
-
-def _reframe_base(spec: mujoco.MjSpec) -> None:
-    """Move base_link's coordinate frame so +X points forward, with its origin at
-    the base's center of mass. The robot itself doesn't move at all.
-
-    Why: mjlab's velocity task measures the robot's speed in the base body's own
-    frame and treats +X as "forward", +Y as "left", +Z as "up" (the usual robot
-    convention). The exported frame instead comes from the Onshape assembly
-    origin: it sits at a corner of the CAD and has the robot facing -Y (the eyes
-    are on the -Y side, the left leg on +X). Without this fix, a "walk forward"
-    command would reward walking sideways.
-
-    How: a body's frame is just the coordinate system its children (geoms, child
-    bodies, inertia) are described in. We pick a new frame and re-express every
-    child in it, so everything stays exactly where it was in the world.
-
-    TODO: once base_link is placed in Onshape facing +X with its origin in the
-    torso, delete this function (and its call in get_spec).
-    """
-    base = spec.body("base_link")
-    # New frame, described in the old frame: origin at the base's center of mass
-    # (read from the XML, so it follows CAD changes), rotated -90 deg about Z.
-    origin = np.array(base.ipos)
-    rot = _CAD_TO_MJLAB
-    rot_inv = np.array([rot[0], -rot[1], -rot[2], -rot[3]])  # inverse rotation
-
-    # Re-express every direct child (geoms, sites, child bodies) in the new frame:
-    # subtract the new origin, then undo the rotation.
-    for child in [*base.geoms, *base.sites, *base.bodies]:
-        child.pos = _rotate(rot_inv, np.array(child.pos) - origin)
-        child.quat = _quat_mul(rot_inv, np.array(child.quat))
-
-    # The inertia tensor also has to be re-expressed in the new axes. The CoM
-    # is now exactly at the new origin. fullinertia order: xx, yy, zz, xy, xz, yz.
-    ixx, iyy, izz, ixy, ixz, iyz = base.fullinertia
-    inertia = np.array([[ixx, ixy, ixz], [ixy, iyy, iyz], [ixz, iyz, izz]])
-    rot_mat = np.zeros(9)
-    mujoco.mju_quat2Mat(rot_mat, rot)
-    rot_mat = rot_mat.reshape(3, 3)
-    inertia = rot_mat.T @ inertia @ rot_mat
-    base.fullinertia = [
-        inertia[0, 0], inertia[1, 1], inertia[2, 2],
-        inertia[0, 1], inertia[0, 2], inertia[1, 2],
-    ]
-    base.ipos = [0.0, 0.0, 0.0]
-
-    # Finally, place the body itself at the new frame (in world coordinates).
-    base_quat = np.array(base.quat)
-    base.pos = np.array(base.pos) + _rotate(base_quat, origin)
-    base.quat = _quat_mul(base_quat, rot)
 
 
 def _add_head_camera(spec: mujoco.MjSpec) -> None:
@@ -153,7 +84,7 @@ def _add_imu(spec: mujoco.MjSpec) -> None:
 
     A *site* is an invisible, massless point attached to a body: a named spot
     you can put sensors on. The IMU sits at the base's center of mass (the base
-    frame's origin after _reframe_base), with its axes aligned to the base
+    frame's origin: the assembly origin in Onshape), with its axes aligned to the base
     frame: +X forward, +Y left, +Z up.
 
     mjlab's velocity task reads these sensors by name ("imu_ang_vel",
@@ -209,7 +140,7 @@ def _name_collision_geoms(spec: mujoco.MjSpec) -> None:
         if geom.classname.name != "collision":
             continue
         body = geom.parent
-        if geom.meshname == "foot_link":
+        if geom.meshname == "feet":
             # Which foot? The lower leg body carries joint_knee_left/right.
             side = "left" if any("left" in j.name for j in body.joints) else "right"
             geom.name = f"{side}_foot_collision"
@@ -312,12 +243,13 @@ TROTTER_ACTUATOR_CFG = BamActuatorCfg(
 # ~18 deg in the CAD, and without an ankle, any other flat-footed pose shifts the
 # feet forward/back away from under the hips.
 #
-# `pos` is where the base frame's origin starts, i.e. the base's center of mass
-# (see _reframe_base). In the zero pose it sits 0.335 m above the lowest foot
-# point (V10), so 0.34 m starts the robot with its feet ~5 mm above the floor.
+# `pos` is where the base frame's origin starts: the assembly origin in Onshape,
+# placed at the center of mass of the base group (body, Pi, hip motors). In the
+# zero pose it sits 0.331 m above the lowest foot point, so 0.336 m starts the
+# robot with its feet ~5 mm above the floor.
 
 INIT_STATE = EntityCfg.InitialStateCfg(
-    pos=(0.0, 0.0, 0.34),
+    pos=(0.0, 0.0, 0.336),
     joint_pos={".*": 0.0},
     joint_vel={".*": 0.0},
 )

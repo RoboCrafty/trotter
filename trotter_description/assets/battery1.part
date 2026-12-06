@@ -1,13 +1,13 @@
 {
     "configuration": "default",
     "documentId": "a4f0cff30b14ae6c86f211bc",
-    "documentMicroversion": "bd6da71b115d5e851ba76569",
-    "elementId": "13148dd51f914f7241989d64",
+    "documentMicroversion": "b44ebfc5cfe1374e4cb0a8c2",
+    "elementId": "6f6faa69643c167952eafbb7",
     "fullConfiguration": "default",
-    "id": "MzjvRV1kwWdWZTAgx",
+    "id": "MXp21mww/+fZN7Svo",
     "isStandardContent": false,
-    "name": "foot_link <2>",
-    "partId": "R3CD",
+    "name": "battery1 <1>",
+    "partId": "R/DD",
     "suppressed": false,
     "type": "Part"
 }

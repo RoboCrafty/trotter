@@ -19,23 +19,38 @@
     <!-- Link base_link -->
     <body name="base_link" pos="0 0 0.18" quat="1 0 0 0" childclass="Trotter">
       <freejoint name="base_link_freejoint"/>
-      <inertial pos="0.220375 -0.131319 0.151928" mass="0.48" fullinertia="0.00131922 0.00235072 0.0013384 -4.65134e-06 2.59024e-06 -3.68947e-05"/>
+      <inertial pos="-0.000216557 -0.000537571 0.000359272" mass="0.610785" fullinertia="0.00250927 0.00154734 0.00155932 7.74735e-07 -2.75117e-05 3.05334e-07"/>
+      <!-- Part battery1_clamp -->
+      <geom type="mesh" class="visual" pos="-0.146898 -0.1333 -0.15863" quat="0.707196 -7.8924e-06 -7.76943e-06 0.707017" mesh="battery1_clamp" material="battery1_clamp_material"/>
+      <geom type="mesh" class="collision" pos="-0.146898 -0.1333 -0.15863" quat="0.707196 -7.8924e-06 -7.76943e-06 0.707017" mesh="battery1_clamp" material="battery1_clamp_material"/>
+      <!-- Part battery1 -->
+      <geom type="mesh" class="visual" pos="-0.146894 -0.116442 -0.158648" quat="0.707196 -7.8924e-06 -7.76943e-06 0.707017" mesh="battery1" material="battery1_material"/>
+      <geom type="mesh" class="collision" pos="-0.146894 -0.116442 -0.158648" quat="0.707196 -7.8924e-06 -7.76943e-06 0.707017" mesh="battery1" material="battery1_material"/>
       <!-- Part main -->
-      <geom type="mesh" class="visual" pos="0.162804 -0.134187 0.11364" quat="0.500295 0.499578 -0.499704 -0.500422" mesh="main" material="main_material"/>
-      <geom type="mesh" class="collision" pos="0.162804 -0.134187 0.11364" quat="0.500295 0.499578 -0.499704 -0.500422" mesh="main" material="main_material"/>
+      <geom type="mesh" class="visual" pos="0.00712469 -0.0578486 -0.0346968" quat="0.707622 0.706591 -9.72328e-05 -8.17014e-05" mesh="main" material="main_material"/>
+      <geom type="mesh" class="collision" pos="0.00712469 -0.0578486 -0.0346968" quat="0.707622 0.706591 -9.72328e-05 -8.17014e-05" mesh="main" material="main_material"/>
       <!-- Part base_link -->
-      <geom type="mesh" class="visual" pos="0.105182 0.0198342 0.00217921" quat="1 -9.3394e-08 -1.10685e-05 -0.000126513" mesh="base_link" material="base_link_material"/>
-      <geom type="mesh" class="collision" pos="0.105182 0.0198342 0.00217921" quat="1 -9.3394e-08 -1.10685e-05 -0.000126513" mesh="base_link" material="base_link_material"/>
+      <geom type="mesh" class="visual" pos="-0.146894 -0.115473 -0.14616" quat="0.707196 -7.8924e-06 -7.76943e-06 0.707017" mesh="base_link" material="base_link_material"/>
+      <geom type="mesh" class="collision" pos="-0.146894 -0.115473 -0.14616" quat="0.707196 -7.8924e-06 -7.76943e-06 0.707017" mesh="base_link" material="base_link_material"/>
       <!-- Part main_2 -->
-      <geom type="mesh" class="visual" pos="0.277004 -0.134216 0.113476" quat="0.499578 -0.500295 0.500422 -0.499704" mesh="main" material="main_material"/>
-      <geom type="mesh" class="collision" pos="0.277004 -0.134216 0.113476" quat="0.499578 -0.500295 0.500422 -0.499704" mesh="main" material="main_material"/>
+      <geom type="mesh" class="visual" pos="0.00715359 0.0563512 -0.0348632" quat="0.706591 -0.707622 8.17014e-05 -9.72328e-05" mesh="main" material="main_material"/>
+      <geom type="mesh" class="collision" pos="0.00715359 0.0563512 -0.0348632" quat="0.706591 -0.707622 8.17014e-05 -9.72328e-05" mesh="main" material="main_material"/>
       <!-- Part composite_part_1 -->
-      <geom type="mesh" class="visual" pos="0.23918 -0.117296 0.15755" quat="0.000126513 -1.10685e-05 9.3394e-08 1" mesh="composite_part_1" material="composite_part_1_material"/>
-      <geom type="mesh" class="collision" pos="0.23918 -0.117296 0.15755" quat="0.000126513 -1.10685e-05 9.3394e-08 1" mesh="composite_part_1" material="composite_part_1_material"/>
+      <geom type="mesh" class="visual" pos="-0.00976696 0.0185285 0.00921058" quat="0.707017 7.76943e-06 -7.8924e-06 -0.707196" mesh="composite_part_1" material="composite_part_1_material"/>
+      <geom type="mesh" class="collision" pos="-0.00976696 0.0185285 0.00921058" quat="0.707017 7.76943e-06 -7.8924e-06 -0.707196" mesh="composite_part_1" material="composite_part_1_material"/>
+      <!-- Part eye_right -->
+      <geom type="mesh" class="visual" pos="0.242708 -0.125537 0.224003" quat="7.8924e-06 0.707196 0.707017 7.76943e-06" mesh="eye_right" material="eye_right_material"/>
+      <geom type="mesh" class="collision" pos="0.242708 -0.125537 0.224003" quat="7.8924e-06 0.707196 0.707017 7.76943e-06" mesh="eye_right" material="eye_right_material"/>
+      <!-- Part eye_right_2 -->
+      <geom type="mesh" class="visual" pos="0.242726 -0.0555372 0.224003" quat="7.8924e-06 0.707196 0.707017 7.76943e-06" mesh="eye_right" material="eye_right_material"/>
+      <geom type="mesh" class="collision" pos="0.242726 -0.0555372 0.224003" quat="7.8924e-06 0.707196 0.707017 7.76943e-06" mesh="eye_right" material="eye_right_material"/>
+      <!-- Part base_link_cover -->
+      <geom type="mesh" class="visual" pos="-0.146894 -0.115473 -0.14616" quat="0.707196 -7.8924e-06 -7.76943e-06 0.707017" mesh="base_link_cover" material="base_link_cover_material"/>
+      <geom type="mesh" class="collision" pos="-0.146894 -0.115473 -0.14616" quat="0.707196 -7.8924e-06 -7.76943e-06 0.707017" mesh="base_link_cover" material="base_link_cover_material"/>
       <!-- Frame imu -->
-      <site group="3" name="imu" pos="0.220024 -0.156501 0.206267" quat="0.707017 -0.00102245 0.00102258 -0.707195"/>
+      <site group="3" name="imu" pos="0.0294371 -0.000626528 0.0579297" quat="0.999999 -0.00145721 -1.08902e-05 -0.000126534"/>
       <!-- Link hip_right -->
-      <body name="hip_right" pos="0.294401 -0.14672 0.113451" quat="0.500295 0.499578 -0.499704 -0.500422">
+      <body name="hip_right" pos="0.019658 0.0737481 -0.0348883" quat="0.707622 0.706591 -9.72328e-05 -8.17014e-05">
         <!-- Joint from base_link to hip_right -->
         <joint axis="0 0 1" name="joint_thigh_left" type="hinge"/>
         <inertial pos="0.00215511 -0.0117663 -0.0249114" mass="0.0790914" fullinertia="2.42774e-05 1.58376e-05 2.36609e-05 1.52052e-06 3.04865e-07 -1.66448e-06"/>
@@ -46,93 +61,93 @@
         <geom type="mesh" class="visual" pos="0.00307357 -0.0174311 -0.0267" quat="0.541675 -0.541675 0.454519 -0.454519" mesh="main" material="main_material"/>
         <geom type="mesh" class="collision" pos="0.00307357 -0.0174311 -0.0267" quat="0.541675 -0.541675 0.454519 -0.454519" mesh="main" material="main_material"/>
         <!-- Part ac1 -->
-        <geom type="mesh" class="visual" pos="0.0021706 -0.0123101 0.0174" quat="0 0.642788 0.766044 -0" mesh="ac1" material="ac1_material"/>
-        <geom type="mesh" class="collision" pos="0.0021706 -0.0123101 0.0174" quat="0 0.642788 0.766044 -0" mesh="ac1" material="ac1_material"/>
+        <geom type="mesh" class="visual" pos="0.0021706 -0.0123101 0.0174" quat="0 -0.642788 -0.766044 0" mesh="ac1" material="ac1_material"/>
+        <geom type="mesh" class="collision" pos="0.0021706 -0.0123101 0.0174" quat="0 -0.642788 -0.766044 0" mesh="ac1" material="ac1_material"/>
         <!-- Link ac2 -->
         <body name="ac2" pos="0.0223798 -0.0267197 -0.0267" quat="0.454519 0.454519 0.541675 0.541675">
           <!-- Joint from hip_right to ac2 -->
-          <joint axis="0 0 1" name="joint_hip_left" type="hinge" range="-0.872664625997155 0.8726646259971745"/>
+          <joint axis="0 0 1" name="joint_hip_left" type="hinge" range="-0.872664625997155 1.3962634015954734"/>
           <inertial pos="-0.0807491 -1.48353e-06 -0.016406" mass="0.118911" fullinertia="3.6179e-05 0.000204701 0.000200809 -9.6304e-08 -8.47537e-07 -1.5e-11"/>
           <!-- Part ac1_2 -->
-          <geom type="mesh" class="visual" pos="-0.0125 0 -0.0174" quat="1 0 0 -0" mesh="ac1" material="ac1_material"/>
-          <geom type="mesh" class="collision" pos="-0.0125 0 -0.0174" quat="1 0 0 -0" mesh="ac1" material="ac1_material"/>
+          <geom type="mesh" class="visual" pos="-0.0125 0 -0.0174" quat="1 -0 0 0" mesh="ac1" material="ac1_material"/>
+          <geom type="mesh" class="collision" pos="-0.0125 0 -0.0174" quat="1 -0 0 0" mesh="ac1" material="ac1_material"/>
           <!-- Part thigh_top -->
           <geom type="mesh" class="visual" pos="-0.000164441 0.00245181 -0.0856229" quat="0 -0 -0 -1" mesh="thigh_top" material="thigh_top_material"/>
           <geom type="mesh" class="collision" pos="-0.000164441 0.00245181 -0.0856229" quat="0 -0 -0 -1" mesh="thigh_top" material="thigh_top_material"/>
           <!-- Part ac2 -->
-          <geom type="mesh" class="visual" pos="0.0125 -0 -0.0498886" quat="0 -0 1 -0" mesh="ac2" material="ac2_material"/>
-          <geom type="mesh" class="collision" pos="0.0125 -0 -0.0498886" quat="0 -0 1 -0" mesh="ac2" material="ac2_material"/>
+          <geom type="mesh" class="visual" pos="0.0125 -0 -0.0498886" quat="0 0 -1 -0" mesh="ac2" material="ac2_material"/>
+          <geom type="mesh" class="collision" pos="0.0125 -0 -0.0498886" quat="0 0 -1 -0" mesh="ac2" material="ac2_material"/>
           <!-- Part main_4 -->
-          <geom type="mesh" class="visual" pos="-0.1129 0 -0.0164943" quat="0 0 -0.707107 0.707107" mesh="main" material="main_material"/>
-          <geom type="mesh" class="collision" pos="-0.1129 0 -0.0164943" quat="0 0 -0.707107 0.707107" mesh="main" material="main_material"/>
+          <geom type="mesh" class="visual" pos="-0.1129 -0 -0.0164943" quat="0 0 -0.707107 0.707107" mesh="main" material="main_material"/>
+          <geom type="mesh" class="collision" pos="-0.1129 -0 -0.0164943" quat="0 0 -0.707107 0.707107" mesh="main" material="main_material"/>
           <!-- Link lower_leg_link -->
           <body name="lower_leg_link" pos="-0.1254 -0.0174 -0.0164943" quat="0.13795 0.13795 0.69352 -0.69352">
             <!-- Joint from ac2 to lower_leg_link -->
-            <joint axis="0 0 1" name="joint_knee_left" type="hinge" range="-1.570796326794878 1.5707963267949152"/>
-            <inertial pos="0.0736185 -0.00167786 -0.0166132" mass="0.095177" fullinertia="3.69559e-05 0.000233614 0.000230628 8.95408e-06 1.58677e-06 -5.3749e-08"/>
+            <joint axis="0 0 1" name="joint_knee_left" type="hinge" range="-1.570796326794893 1.5707963267949"/>
+            <inertial pos="0.0738313 -0.00169405 -0.0166136" mass="0.0948943" fullinertia="3.67806e-05 0.000231805 0.000229008 8.97703e-06 1.58409e-06 -5.4047e-08"/>
             <!-- Part ac2_2 -->
-            <geom type="mesh" class="visual" pos="-0 -0.0125 -0.0498886" quat="0 -0.707107 -0.707107 0" mesh="ac2" material="ac2_material"/>
-            <geom type="mesh" class="collision" pos="-0 -0.0125 -0.0498886" quat="0 -0.707107 -0.707107 0" mesh="ac2" material="ac2_material"/>
+            <geom type="mesh" class="visual" pos="0 -0.0125 -0.0498886" quat="0 -0.707107 -0.707107 0" mesh="ac2" material="ac2_material"/>
+            <geom type="mesh" class="collision" pos="0 -0.0125 -0.0498886" quat="0 -0.707107 -0.707107 0" mesh="ac2" material="ac2_material"/>
             <!-- Part lower_leg_link -->
-            <geom type="mesh" class="visual" pos="0.000164441 -0.00245181 0.0526343" quat="1 0 0 -0" mesh="lower_leg_link" material="lower_leg_link_material"/>
-            <geom type="mesh" class="collision" pos="0.000164441 -0.00245181 0.0526343" quat="1 0 0 -0" mesh="lower_leg_link" material="lower_leg_link_material"/>
+            <geom type="mesh" class="visual" pos="0.000164441 -0.00245181 0.0526343" quat="1 -0 -0 0" mesh="lower_leg_link" material="lower_leg_link_material"/>
+            <geom type="mesh" class="collision" pos="0.000164441 -0.00245181 0.0526343" quat="1 -0 -0 0" mesh="lower_leg_link" material="lower_leg_link_material"/>
             <!-- Part ac1_3 -->
-            <geom type="mesh" class="visual" pos="-0.0125 0 -0.0174" quat="1 -0 -0 -0" mesh="ac1" material="ac1_material"/>
-            <geom type="mesh" class="collision" pos="-0.0125 0 -0.0174" quat="1 -0 -0 -0" mesh="ac1" material="ac1_material"/>
-            <!-- Part foot_link -->
-            <geom type="mesh" class="visual" pos="-0.00410284 0.032209 -0.0865291" quat="0 -0.994056 0.108867 0" mesh="foot_link" material="foot_link_material"/>
-            <geom type="mesh" class="collision" pos="-0.00410284 0.032209 -0.0865291" quat="0 -0.994056 0.108867 0" mesh="foot_link" material="foot_link_material"/>
+            <geom type="mesh" class="visual" pos="-0.0125 0 -0.0174" quat="1 0 -0 -0" mesh="ac1" material="ac1_material"/>
+            <geom type="mesh" class="collision" pos="-0.0125 0 -0.0174" quat="1 0 -0 -0" mesh="ac1" material="ac1_material"/>
+            <!-- Part feet -->
+            <geom type="mesh" class="visual" pos="-0.00410284 0.032209 -0.0865291" quat="0 0.994056 -0.108867 0" mesh="feet" material="feet_material"/>
+            <geom type="mesh" class="collision" pos="-0.00410284 0.032209 -0.0865291" quat="0 0.994056 -0.108867 0" mesh="feet" material="feet_material"/>
           </body>
         </body>
       </body>
       <!-- Link hip_left -->
-      <body name="hip_left" pos="0.145401 -0.146682 0.113665" quat="0.704929 -0.0616733 -0.703903 0.0615835">
+      <body name="hip_left" pos="0.0196203 -0.0752518 -0.0346712" quat="0.454913 0.454114 -0.541343 0.542017">
         <!-- Joint from base_link to hip_left -->
         <joint axis="0 0 1" name="joint_thigh_right" type="hinge"/>
         <inertial pos="-0.0119617 -7.91756e-05 0.0249114" mass="0.0790914" fullinertia="1.5572e-05 2.45429e-05 2.36609e-05 1.4461e-08 1.69213e-06 1.12e-08"/>
         <!-- Part main_5 -->
-        <geom type="mesh" class="visual" pos="-0.0177 -0 0.0267" quat="0 0 0.707107 -0.707107" mesh="main" material="main_material"/>
-        <geom type="mesh" class="collision" pos="-0.0177 -0 0.0267" quat="0 0 0.707107 -0.707107" mesh="main" material="main_material"/>
+        <geom type="mesh" class="visual" pos="-0.0177 -0 0.0267" quat="0 -0 -0.707107 0.707107" mesh="main" material="main_material"/>
+        <geom type="mesh" class="collision" pos="-0.0177 -0 0.0267" quat="0 -0 -0.707107 0.707107" mesh="main" material="main_material"/>
         <!-- Part ac1_4 -->
-        <geom type="mesh" class="visual" pos="-0.0125 0 -0.0174" quat="1 0 -0 -0" mesh="ac1" material="ac1_material"/>
-        <geom type="mesh" class="collision" pos="-0.0125 0 -0.0174" quat="1 0 -0 -0" mesh="ac1" material="ac1_material"/>
+        <geom type="mesh" class="visual" pos="-0.0125 -0 -0.0174" quat="1 0 0 0" mesh="ac1" material="ac1_material"/>
+        <geom type="mesh" class="collision" pos="-0.0125 -0 -0.0174" quat="1 0 0 0" mesh="ac1" material="ac1_material"/>
         <!-- Part hip_left -->
-        <geom type="mesh" class="visual" pos="-0.0303644 -0.0700343 0.0291518" quat="0 0 0.707107 -0.707107" mesh="hip_left" material="hip_left_material"/>
-        <geom type="mesh" class="collision" pos="-0.0303644 -0.0700343 0.0291518" quat="0 0 0.707107 -0.707107" mesh="hip_left" material="hip_left_material"/>
+        <geom type="mesh" class="visual" pos="-0.0303644 -0.0700343 0.0291518" quat="0 0 -0.707107 0.707107" mesh="hip_left" material="hip_left_material"/>
+        <geom type="mesh" class="collision" pos="-0.0303644 -0.0700343 0.0291518" quat="0 0 -0.707107 0.707107" mesh="hip_left" material="hip_left_material"/>
         <!-- Link ac1 -->
-        <body name="ac1" pos="-0.0302 -0.0174 0.0267" quat="0.707107 0.707107 -0 0">
+        <body name="ac1" pos="-0.0302 -0.0174 0.0267" quat="0.707107 0.707107 0 -0">
           <!-- Joint from hip_left to ac1 -->
-          <joint axis="0 0 1" name="joint_hip_right" type="hinge" range="-0.8726646259970715 0.872664625997258"/>
+          <joint axis="0 0 1" name="joint_hip_right" type="hinge" range="-1.3962634015954503 0.8726646259971781"/>
           <inertial pos="-0.0807491 1.48352e-06 -0.016406" mass="0.118911" fullinertia="3.6179e-05 0.000204701 0.000200809 9.6304e-08 -8.47537e-07 1.6e-11"/>
           <!-- Part ac1_5 -->
-          <geom type="mesh" class="visual" pos="-0.0125 0 -0.0174" quat="1 0 0 0" mesh="ac1" material="ac1_material"/>
-          <geom type="mesh" class="collision" pos="-0.0125 0 -0.0174" quat="1 0 0 0" mesh="ac1" material="ac1_material"/>
+          <geom type="mesh" class="visual" pos="-0.0125 -0 -0.0174" quat="1 0 -0 -0" mesh="ac1" material="ac1_material"/>
+          <geom type="mesh" class="collision" pos="-0.0125 -0 -0.0174" quat="1 0 -0 -0" mesh="ac1" material="ac1_material"/>
           <!-- Part main_6 -->
           <geom type="mesh" class="visual" pos="-0.1129 -0 -0.0164943" quat="0 -0 0.707107 0.707107" mesh="main" material="main_material"/>
           <geom type="mesh" class="collision" pos="-0.1129 -0 -0.0164943" quat="0 -0 0.707107 0.707107" mesh="main" material="main_material"/>
           <!-- Part ac2_3 -->
-          <geom type="mesh" class="visual" pos="-0 -0.0125 -0.0498886" quat="0 -0.707107 -0.707107 0" mesh="ac2" material="ac2_material"/>
-          <geom type="mesh" class="collision" pos="-0 -0.0125 -0.0498886" quat="0 -0.707107 -0.707107 0" mesh="ac2" material="ac2_material"/>
+          <geom type="mesh" class="visual" pos="-0 -0.0125 -0.0498886" quat="0 0.707107 0.707107 0" mesh="ac2" material="ac2_material"/>
+          <geom type="mesh" class="collision" pos="-0 -0.0125 -0.0498886" quat="0 0.707107 0.707107 0" mesh="ac2" material="ac2_material"/>
           <!-- Part thigh_top_2 -->
           <geom type="mesh" class="visual" pos="-0.000164441 -0.00245181 0.0526343" quat="0 -0 1 0" mesh="thigh_top" material="thigh_top_material"/>
           <geom type="mesh" class="collision" pos="-0.000164441 -0.00245181 0.0526343" quat="0 -0 1 0" mesh="thigh_top" material="thigh_top_material"/>
           <!-- Link lower_leg_link_2 -->
           <body name="lower_leg_link_2" pos="-0.1254 0.0174 -0.0164943" quat="0.587938 0.587938 0.392847 -0.392847">
             <!-- Joint from ac1 to lower_leg_link_2 -->
-            <joint axis="0 0 1" name="joint_knee_right" type="hinge" range="-1.570796326794893 1.5707963267949"/>
-            <inertial pos="-0.00167786 -0.0735239 0.0161548" mass="0.095177" fullinertia="0.000232467 3.69463e-05 0.000229491 -8.88935e-06 -1.8526e-08 -4.0262e-08"/>
+            <joint axis="0 0 1" name="joint_knee_right" type="hinge" range="-1.570796326794885 1.570796326794908"/>
+            <inertial pos="-0.00169405 -0.0737364 0.0161538" mass="0.0948943" fullinertia="0.000230663 3.6771e-05 0.000227875 -8.91191e-06 -1.8484e-08 -3.3115e-08"/>
             <!-- Part ac2_4 -->
-            <geom type="mesh" class="visual" pos="-0.0125 -0 0.0498886" quat="1 0 0 -0" mesh="ac2" material="ac2_material"/>
-            <geom type="mesh" class="collision" pos="-0.0125 -0 0.0498886" quat="1 0 0 -0" mesh="ac2" material="ac2_material"/>
+            <geom type="mesh" class="visual" pos="-0.0125 -0 0.0498886" quat="1 -0 0 0" mesh="ac2" material="ac2_material"/>
+            <geom type="mesh" class="collision" pos="-0.0125 -0 0.0498886" quat="1 -0 0 0" mesh="ac2" material="ac2_material"/>
             <!-- Part lower_leg_link_2 -->
-            <geom type="mesh" class="visual" pos="-0.00245181 -0.000164441 0.0856229" quat="0.707107 0 -0 -0.707107" mesh="lower_leg_link" material="lower_leg_link_material"/>
-            <geom type="mesh" class="collision" pos="-0.00245181 -0.000164441 0.0856229" quat="0.707107 0 -0 -0.707107" mesh="lower_leg_link" material="lower_leg_link_material"/>
+            <geom type="mesh" class="visual" pos="-0.00245181 -0.000164441 0.0856229" quat="0.707107 0 0 -0.707107" mesh="lower_leg_link" material="lower_leg_link_material"/>
+            <geom type="mesh" class="collision" pos="-0.00245181 -0.000164441 0.0856229" quat="0.707107 0 0 -0.707107" mesh="lower_leg_link" material="lower_leg_link_material"/>
             <!-- Part ac1_6 -->
-            <geom type="mesh" class="visual" pos="-0.0125 0 0.0174" quat="0 1 0 0" mesh="ac1" material="ac1_material"/>
-            <geom type="mesh" class="collision" pos="-0.0125 0 0.0174" quat="0 1 0 0" mesh="ac1" material="ac1_material"/>
-            <!-- Part foot_link_2 -->
-            <geom type="mesh" class="visual" pos="0.032209 0.00460284 -0.0535405" quat="0 -0.625923 0.779884 0" mesh="foot_link" material="foot_link_material"/>
-            <geom type="mesh" class="collision" pos="0.032209 0.00460284 -0.0535405" quat="0 -0.625923 0.779884 0" mesh="foot_link" material="foot_link_material"/>
+            <geom type="mesh" class="visual" pos="-0.0125 -0 0.0174" quat="0 1 0 0" mesh="ac1" material="ac1_material"/>
+            <geom type="mesh" class="collision" pos="-0.0125 -0 0.0174" quat="0 1 0 0" mesh="ac1" material="ac1_material"/>
+            <!-- Part feet_2 -->
+            <geom type="mesh" class="visual" pos="0.032209 0.00460284 -0.0535405" quat="0 -0.625923 0.779884 0" mesh="feet" material="feet_material"/>
+            <geom type="mesh" class="collision" pos="0.032209 0.00460284 -0.0535405" quat="0 -0.625923 0.779884 0" mesh="feet" material="feet_material"/>
           </body>
         </body>
       </body>
@@ -140,24 +155,32 @@
   </worldbody>
   <asset>
     <mesh file="hip_left.stl"/>
-    <mesh file="ac2.stl"/>
-    <mesh file="base_link.stl"/>
-    <mesh file="main.stl"/>
-    <mesh file="lower_leg_link.stl"/>
-    <mesh file="hip_right.stl"/>
+    <mesh file="feet.stl"/>
+    <mesh file="battery1_clamp.stl"/>
+    <mesh file="eye_right.stl"/>
     <mesh file="thigh_top.stl"/>
-    <mesh file="foot_link.stl"/>
-    <mesh file="composite_part_1.stl"/>
     <mesh file="ac1.stl"/>
+    <mesh file="base_link.stl"/>
+    <mesh file="ac2.stl"/>
+    <mesh file="lower_leg_link.stl"/>
+    <mesh file="battery1.stl"/>
+    <mesh file="main.stl"/>
+    <mesh file="composite_part_1.stl"/>
+    <mesh file="hip_right.stl"/>
+    <mesh file="base_link_cover.stl"/>
+    <material name="battery1_clamp_material" rgba="0.301961 0.301961 0.301961 1"/>
+    <material name="battery1_material" rgba="0.0862745 0.317647 0.690196 1"/>
     <material name="main_material" rgba="0.247059 0.247059 0.247059 1"/>
-    <material name="base_link_material" rgba="0.615686 0.811765 0.929412 1"/>
+    <material name="base_link_material" rgba="0.980392 0.796078 0.262745 1"/>
     <material name="composite_part_1_material" rgba="0.498039 0.498039 0.498039 1"/>
+    <material name="eye_right_material" rgba="0.952941 0.960784 0.964706 1"/>
+    <material name="base_link_cover_material" rgba="0.301961 0.301961 0.301961 1"/>
     <material name="hip_right_material" rgba="0.647059 0.647059 0.647059 1"/>
     <material name="ac1_material" rgba="0.960784 0.960784 0.964706 1"/>
-    <material name="thigh_top_material" rgba="0.615686 0.811765 0.929412 1"/>
+    <material name="thigh_top_material" rgba="0.262745 0.282353 0.301961 1"/>
     <material name="ac2_material" rgba="0.960784 0.960784 0.964706 1"/>
-    <material name="lower_leg_link_material" rgba="0.615686 0.811765 0.929412 1"/>
-    <material name="foot_link_material" rgba="0.647059 0.647059 0.647059 1"/>
+    <material name="lower_leg_link_material" rgba="0.654902 0.584314 0.823529 1"/>
+    <material name="feet_material" rgba="0.647059 0.647059 0.647059 1"/>
     <material name="hip_left_material" rgba="0.647059 0.647059 0.647059 1"/>
   </asset>
   <actuator>
