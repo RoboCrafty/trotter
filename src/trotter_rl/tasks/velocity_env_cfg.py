@@ -74,6 +74,8 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             policy (no time limit, no random pushes, no sensor noise).
     """
     cfg = make_velocity_env_cfg()
+    # Policy step 10 ms (100 Hz) instead of the recipe 20 ms: 2 physics steps of 5 ms.
+    cfg.decimation = 2
 
     ##
     # Scene: flat ground + our robot + sensors.
@@ -225,8 +227,9 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # (20 ms) old (ESP tick, USB, Python loop): 0-1 step, re-drawn every ~5 s.
     for term in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel"):
         obs_term = cfg.observations["actor"].terms[term]
-        obs_term.delay_min_lag, obs_term.delay_max_lag = 0, 1
-        obs_term.delay_update_period = 250
+        # Lags are in policy steps (10 ms now): 0-2 steps = 0-20 ms, re-drawn every 500 steps (5 s).
+        obs_term.delay_min_lag, obs_term.delay_max_lag = 0, 2
+        obs_term.delay_update_period = 500
 
     ##
     # Events: resets and randomization.
