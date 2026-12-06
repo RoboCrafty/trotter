@@ -136,7 +136,7 @@ def run_sine():
                 t_read = time.monotonic() - start
             state.update(st)
             measured.update({n: s["angle"] for n, s in st.items() if s})
-            imu = port.imu[-1] if getattr(port, "imu", None) else None  # latest IMU sample (ESP32 bridge)
+            imu = port.imu[-1] if getattr(port, "imu", None) else None  # latest IMU sample (ESP32 bridge or the Pi's I2C)
             good = [s for s in st.values() if s]
             volts = min(s["volts"] for s in good) if good else None
             rows.append([round(t_cmd, 4), round(t_read, 4), *(round(goal[n], 3) for n in JOINTS),
@@ -208,7 +208,7 @@ presets: <button onclick="preset('together')">all together</button>
 <span style="color:#e33">target</span> / <span style="color:#36f">measured</span>, last 3 s</p>
 <canvas id="plot" width="880" height="220" style="background:#f6f6f6"></canvas>
 <div id="imu" style="display:none">
-<h3>IMU <span style="font-weight:normal;color:#888">(through the ESP32, 200 Hz, last 5 s, chip axes)</span></h3>
+<h3>IMU <span style="font-weight:normal;color:#888">(200 Hz, last 5 s, chip axes)</span></h3>
 <div class="bar"><span>tilt from gravity: roll <span id="roll" class="big">-</span> pitch <span id="pitch" class="big">-</span></span>
 <span>|accel| <b id="anorm">-</b></span><span>temp <b id="itemp">-</b></span><span id="istat"></span></div>
 <p><span style="color:#e33">x</span> / <span style="color:#2a2">y</span> / <span style="color:#36f">z</span> &nbsp;
@@ -385,7 +385,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             j = query.get("plot")
             plot = [(t, goal[j], meas.get(j)) for t, goal, meas in list(history)] if j in JOINTS else []
             body = json.dumps({"state": st, "vmin": vmin, "history": plot}).encode()
-        elif url.path == "/imu":  # IMU samples newer than `since` (ESP32 bridge only)
+        elif url.path == "/imu":  # IMU samples newer than `since` (ESP32 bridge or the Pi's I2C)
             samples = list(getattr(port, "imu", []))
             since = int(query.get("since", -1))
             new = [x for x in samples if x["seq"] > since][-1000:]

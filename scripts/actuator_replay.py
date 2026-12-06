@@ -73,8 +73,8 @@ def simulate(model, kp, t_cmd, cmd, start_pos):
     if model == "current":
         articulation = TROTTER_ARTICULATION
     elif model == "scaled":  # BAM m6 scaled to each servo's gear ratio (C044 1:191, C046 1:147)
-        groups = {"c044": ("joint_thigh_left", "joint_hip_left", "joint_knee_left", "joint_hip_right"),
-                  "c046": ("joint_thigh_right", "joint_knee_right")}
+        groups = {"c044": ("joint_thigh_left", "joint_hip_left", "joint_thigh_right", "joint_hip_right"),
+                  "c046": ("joint_knee_left", "joint_knee_right")}
         actuators = tuple(
             BamActuatorCfg(json_path=os.path.join(PARAMS_DIR, f"sts3215_{g}_m6.json"),
                            target_names_expr=names, kp_fw=float(kp))
