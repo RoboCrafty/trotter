@@ -19,5 +19,5 @@ for c in $ckpts; do
 done
 j=$(sbatch --parsable --dependency=afterok$ids --partition=a6000 --job-name=video_join \
     --output=outputs/video-join-%j.out --error=outputs/video-join-%j.err \
-    --wrap "cd $PWD && unset \${!SSL_*} && uv run python scripts/compare_runs_video.py --join ${parts[*]} --out $out")
+    --wrap "bash -c 'cd $PWD && unset \${!SSL_*} && uv run python scripts/compare_runs_video.py --join ${parts[*]} --out $out'")
 echo "join job $j -> $out"
