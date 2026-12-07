@@ -357,14 +357,14 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # outward swing costs 0.24), so lifting with the knee is the cheap way.
     cfg.rewards["pose"].params["std_walking"] = {
         r"joint_thigh_.*": 0.6,  # hip pitch: legs swing a lot when walking
-        r"joint_hip_.*": 0.08,  # hip roll: small sway only, no swinging out
+        r"joint_hip_.*": 0.12,  # hip roll: small sway only, no swinging out
         r"joint_knee_.*": 1.0,  # knee: bends a lot to lift the foot
     }
     # Sidestepping and turning (there is no hip yaw joint) need hip roll: a 5 cm sideways
     # step is ~15 deg. With the tight 0.08 above, 10 deg of roll costs 0.4 per step
     # (80% of the pose reward) exactly when the command asks for it. For commands
     # with a sideways part or a turn, trotter_mdp.trotter_posture uses 0.3 rad
-    # (17 deg) for hip roll instead; plain forward/backward walking keeps 0.08, so the
+    # (17 deg) for hip roll instead; plain forward/backward walking keeps 0.12, so the
     # outward-swinging "broken leg" walk stays discouraged.
     cfg.rewards["pose"].func = trotter_mdp.trotter_posture
     cfg.rewards["pose"].params["std_walking_lateral"] = {
