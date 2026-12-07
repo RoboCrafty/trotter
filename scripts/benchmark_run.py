@@ -10,6 +10,7 @@ turn left+right (16 robots each, same commands and settings every time), and pri
      (stand: drift speed, should be ~0),
   2. falls and joint motion (sum of joint_vel^2: high = busy legs, ~0 = standing still).
 
+The same tables are also written to RUN_DIR/benchmark.md (change with --out).
 The run name is the folder name without its timestamp. The policy step (decimation) is
 read from the run's params/env.yaml, so runs trained with different steps are comparable.
 Run it on the cluster (needs a GPU), e.g. through srun on any partition.
@@ -51,6 +52,7 @@ def main():
     ap.add_argument("--robots", type=int, default=16, help="parallel robots per command")
     ap.add_argument("--warmup", type=float, default=2.0, help="seconds before measuring")
     ap.add_argument("--seconds", type=float, default=6.0, help="seconds measured per command")
+    ap.add_argument("--out", type=Path, default=None, help="markdown file (default: RUN_DIR/benchmark.md)")
     ap.add_argument("--device", default="cuda:0")
     args = ap.parse_args()
 
@@ -110,10 +112,10 @@ def main():
         results[label] = rows
         print(f"  measured {label}", flush=True)
 
-    print_tables(name, dt, args, results)
+    print_tables(name, dt, args, results, args.out or run / "benchmark.md")
 
 
-def print_tables(name, dt, args, results):
+def print_tables(name, dt, args, results, md_path):
     labels = list(results)
     title = f"{name}   (policy step {dt * 1000:.0f} ms, {args.robots} robots, {args.seconds:g} s per command)"
 
@@ -122,14 +124,23 @@ def print_tables(name, dt, args, results):
             speed = (row["got"][0] ** 2 + row["got"][1] ** 2) ** 0.5
             return f"drift {speed:.2f}"
         got, want = row["got"][row["axis"]], row["cmd"][row["axis"]]
-        return f"{got:+.2f}  {100 * got / want:3.0f}%"
+        return f"{got:+.2f} {100 * got / want:3.0f}%"
 
     def effort_cell(row):
         fall = f"  {row['falls']} falls" if row["falls"] else ""
         return f"{row['jv']:4.0f}{fall}"
 
     tables = [("tracking: achieved velocity on the commanded axis (% of command)", tracking_cell),
-              ("legs: joint motion sum(joint_vel^2) (stand should be ~0), falls", effort_cell)]
+              ("leg motion: sum(joint_vel^2), stand should be ~0 ('N falls' is added only if robots fell)", effort_cell)]
+    lines = [f"# {title}", ""]
+    for caption, cell in tables:
+        lines += [f"**{caption}**", "", "| command | " + " | ".join(labels) + " |", "|---|" + "---|" * len(labels)]
+        for k, (cmd_label, _, _) in enumerate(COMMANDS):
+            lines.append(f"| {cmd_label} | " + " | ".join(cell(results[lab][k]) for lab in labels) + " |")
+        lines.append("")
+    md_path.write_text("\n".join(lines))
+    print(f"(tables written to {md_path})")
+
     try:
         from rich.console import Console
         from rich.table import Table
@@ -138,9 +149,9 @@ def print_tables(name, dt, args, results):
         console.print(f"\n[bold]{title}[/bold]")
         for caption, cell in tables:
             t = Table(title=caption, title_justify="left", header_style="bold cyan")
-            t.add_column("command")
+            t.add_column("command", no_wrap=True)
             for lab in labels:
-                t.add_column(lab, justify="right")
+                t.add_column(lab, justify="right", no_wrap=True)
             for k, (cmd_label, _, _) in enumerate(COMMANDS):
                 t.add_row(cmd_label, *[cell(results[lab][k]) for lab in labels])
             console.print(t)

@@ -10,6 +10,8 @@
 # Extra arguments are passed straight to `train`. Variants are defined at the
 # end of src/trotter_rl/tasks/velocity_env_cfg.py; the run folder gets the
 # variant's name.
+# When training ends, scripts/benchmark_run.py measures the run's checkpoints: the table is
+# at the end of the slurm log and in <run folder>/benchmark.md.
 # Watch it:  tail -f outputs/slurm-<JOBID>.out      Stop it:  scancel <JOBID>
 #SBATCH --job-name=trotter_rl
 #SBATCH --partition=h200
@@ -18,7 +20,7 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=32
 #SBATCH --mem=128G
-#SBATCH --time=05:00:00                  # 10k iterations take ~3 h at ~1.05 s each
+#SBATCH --time=05:30:00                  # 10k iterations take ~3 h at ~1.05 s each, + benchmark
 #SBATCH --output=outputs/slurm-%j.out
 #SBATCH --error=outputs/slurm-%j.err
 
@@ -34,3 +36,16 @@ export WARP_CACHE_PATH=/tmp/$USER/warp_cache
 
 uv run train Trotter-Velocity-Flat --env.scene.num-envs 8192 \
     ${TROTTER_VARIANT:+--agent.run-name "$TROTTER_VARIANT"} "$@"
+
+# Benchmark the run this job just trained. Its folder is the one training printed into this
+# job's own log ("Logging experiment in directory: ..."), so parallel jobs can't mix up.
+# Never fails the job.
+run=$(grep -a -h -o "Logging experiment in directory: .*" \
+    "$SLURM_SUBMIT_DIR/outputs/slurm-$SLURM_JOB_ID.out" "$SLURM_SUBMIT_DIR/outputs/slurm-$SLURM_JOB_ID.err" 2>/dev/null \
+    | head -1 | sed "s/^Logging experiment in directory: //")
+echo "=== benchmark $run"
+if [ -n "$run" ] && [ -d "$run" ]; then
+    uv run python scripts/benchmark_run.py "$run" || echo "benchmark failed (training is fine)"
+else
+    echo "run folder not found in the job log, skipping benchmark"
+fi
