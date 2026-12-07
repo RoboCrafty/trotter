@@ -331,6 +331,10 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # recipe's 0.71 (also microduck's) with commands up to 1.0 rad/s: ignoring
     # a 1.0 rad/s turn earns 13%, and 0.5 rad/s of wobble still keeps 61%.
     cfg.rewards["track_angular_velocity"].params["std"] = math.sqrt(0.5)
+    # Experiment turn_w4: weight 4 (recipe 2). Standing still at a 0.8 rad/s turn
+    # command still earns ~28% of this term, so the push to turn is weak; this
+    # doubles it (the wobble penalty inside the kernel doubles too).
+    cfg.rewards["track_angular_velocity"].weight = 4.0
 
     # Upright: stronger and stricter than the recipe (1.0, std^2 0.2), as in
     # microduck: a 4 deg lean then costs ~0.19 per step instead of ~0.05, so
