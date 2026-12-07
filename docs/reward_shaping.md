@@ -149,8 +149,7 @@ Weights are after our changes; recipe values in brackets.
 
 All numbers: 16 robots per command, in simulation, achieved velocity at a commanded 0.3 m/s
 forward / -0.3 backward / 0.2 sideways / 0.8 rad/s turn. Cluster was unreachable on
-2026-12-07, so later runs (`gate`, `gate_hip`, `stand30`, `stand30_still`) are not recorded
-here yet; add them.
+2026-12-07 morning; the later runs are below the first table.
 
 | Run | Checkpoint | Forward | Backward | Sideways | Turn +/- |
 |---|---|---|---|---|---|
@@ -159,6 +158,26 @@ here yet; add them.
 | `dec2` (10 ms steps) | 6700 | 0.17 | -0.11 | 0.03-0.05 | 0.43 / -0.25 |
 | `dec2` | 8000 | 0.15 | -0.11 | 0.03 / -0.05 | 0.38 / -0.17 |
 
+Final checkpoints (10,000 iterations), measured 2026-12-07, same protocol; zero command: all five stand perfectly
+still (joint speed 0):
+
+| Run | Forward 0.3 | Backward -0.3 | Side +0.2 / -0.2 | Turn +0.8 / -0.8 |
+|---|---|---|---|---|
+| `nobird` | 0.15 | -0.08 | 0.02 / 0.02 | 0.00 / -0.19 |
+| `stand30` (30% stand-still robots) | 0.17 | -0.16 | 0.03 / -0.04 | 0.00 / 0.00 |
+| `stand30_still` (+ zero-command joint-motion penalty) | 0.19 | -0.10 | 0.01 / -0.04 | 0.00 / -0.03 |
+| `gate` (+ air_time gated by progress) | 0.19 | -0.17 | **0.08 / -0.14** | 0.00 / 0.01 |
+| `gate_hip` (+ looser hip roll for sidestep/turn) | 0.19 | -0.16 | **0.15 / -0.09** | 0.00 / 0.01 |
+
+- Training curves (all 5 stable; only `dec2` collapsed): episode length ~1850-1960 of 2000 for the new runs
+  (baseline ~900 of 1000); `gate` has the highest tracking rewards, but 30% stand-still robots inflate tracking
+  for the `stand30*` and `gate*` runs, so the table above is the fair comparison.
+- Standing still is solved (stand30, the standing penalty and the air_time gate each contributed; not separated).
+- Forward/backward reach ~55-65% of the command; `gate` and `gate_hip` are the first runs that sidestep (0.08-0.15 of 0.2).
+- **Turning in place is not learned at all** in the new runs: 0.0 rad/s at 0.8 commanded, at every checkpoint
+  measured (gate 1000/3000/6000/9999, gate_hip 3000/9999). The earlier runs' 0.1-0.4 rad/s was a side effect of
+  marching. The loose hip tolerance did not fix it, so the tight hip tolerance is not the (only) blocker.
+- Older results:
 - `dec2` collapsed between iterations 9000 and 9500 (policy entropy -5.2 to +2.3, episode
   length ~1735 to 331): its final checkpoint is unusable; use ~8000.
 - `baseline`, `nobird` and `dec2` all marched in place at a zero command (foot up ~40% of the
