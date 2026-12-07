@@ -5,7 +5,10 @@ left, sideways right, turn left, turn right). Runs are shown side by side in a g
 section per checkpoint, labelled with the run name (taken from the folder name), the
 checkpoint, the commanded velocity and the velocity the robot actually achieves.
 
-    # on the cluster, from any Trotter checkout (needs a GPU node for speed):
+    # on the cluster, from any Trotter checkout. Fastest: one job per checkpoint in parallel,
+    # then the pieces are joined into compare.mp4 (about 10 min for 7 runs x 5 checkpoints):
+    bash render_compare_all.sh compare.mp4 RUN_DIR [RUN_DIR ...]
+    # or a single job:
     sbatch render_videos.slurm logs/rsl_rl/trotter_velocity/*gate* logs/rsl_rl/trotter_velocity/*dec2 \\
         --out compare.mp4
     # or interactively:
@@ -23,8 +26,10 @@ run's params/env.yaml, so runs trained at 10 ms and 20 ms steps both play correc
 settings (rewards, delays) come from the checkout you run this in; they only matter for
 training. No pushes, no sensor noise (the same "play" config as play_keyboard.py).
 
-Headless rendering: MUJOCO_GL=egl is set on Linux unless you set it yourself. If the node
-has no EGL, run with MUJOCO_GL=osmesa (slower).
+Headless rendering: MUJOCO_GL=egl is set on Linux unless you set it yourself. Rendering is
+fast (10 ms a frame) only on nodes whose GPU has graphics support (the a6000 partition and the
+login nodes); on the h200 nodes EGL falls back to software and takes 200 ms a frame, so use
+the a6000 partition. `--join A.mp4 B.mp4 ... --out all.mp4` just joins finished pieces.
 """
 
 import argparse
@@ -145,9 +150,24 @@ def label_tile(img: np.ndarray, top: str, bottom: str) -> Image.Image:
     return im
 
 
+def join_videos(parts: list[str], out: str) -> None:
+    """Concatenate videos made with the same settings (no re-encoding)."""
+    import subprocess
+    import tempfile
+
+    import imageio_ffmpeg
+
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+        f.writelines(f"file '{Path(p).resolve()}'\n" for p in parts)
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "concat", "-safe", "0", "-i", f.name, "-c", "copy", out],
+                   check=True, capture_output=True)
+    print(f"Joined {len(parts)} videos into {out}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("runs", nargs="+", help="run folders (logs/rsl_rl/trotter_velocity/<time>_<name>)")
+    parser.add_argument("runs", nargs="*", help="run folders (logs/rsl_rl/trotter_velocity/<time>_<name>)")
+    parser.add_argument("--join", nargs="+", metavar="MP4", help="only join these finished videos into --out")
     parser.add_argument("--out", default="compare.mp4")
     parser.add_argument("--checkpoints", nargs="+", default=["2000", "4000", "6000", "8000", "last"])
     parser.add_argument("--seconds", type=float, default=4.0, help="per command")
@@ -161,6 +181,11 @@ def main():
     parser.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
     t0 = time.time()
+    if args.join:
+        join_videos(args.join, args.out)
+        return
+    if not args.runs:
+        parser.error("give at least one run folder (or --join)")
 
     paths = [Path(p) for p in args.runs if (Path(p) / "params").exists() or list(Path(p).glob("model_*.pt"))]
     skipped = [p for p in args.runs if Path(p) not in paths]

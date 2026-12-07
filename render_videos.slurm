@@ -10,7 +10,7 @@
 # Log: outputs/video-<job>.out. Needs a GPU only for the policy; set MUJOCO_GL=osmesa
 # (sbatch --export=ALL,MUJOCO_GL=osmesa ...) if the node has no EGL.
 #SBATCH --job-name=trotter_video
-#SBATCH --partition=h200
+#SBATCH --partition=a6000
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --gres=gpu:1
