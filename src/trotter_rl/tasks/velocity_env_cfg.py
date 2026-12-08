@@ -201,13 +201,15 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     twist.rel_heading_envs = 0.0
     twist.rel_forward_envs = 0.0
     twist.viz.z_offset = 0.25  # Height of the command arrow above the base.
-    # Turning in place: with uniform sampling only ~2% of commands are a turn
-    # with (almost) no walking, and our delay-trained policies never learned
-    # to turn (0 rad/s at 0.5 and 1.0 commanded). Like microduck: 15% of the
-    # commands are a pure turn, 0.4-1.0 rad/s either way.
-    cfg.commands["twist"] = trotter_mdp.TurnInPlaceVelocityCommandCfg(
+    # Experiment turn_w3_pure: 60% of the robots get a pure single-direction command
+    # (10% each: forward, backward, left, right, turn left, turn right), 20% stand,
+    # 20% mixed. The recipe's independent draw makes pure forward/sideways commands
+    # only 2-4% each (pure turn is 15% via the earlier TurnInPlace class, ~19% with
+    # chance), and turning in place is still not learned.
+    twist.rel_standing_envs = 0.2
+    cfg.commands["twist"] = trotter_mdp.PureAxisVelocityCommandCfg(
         **{f.name: getattr(twist, f.name) for f in dataclasses.fields(twist)},
-        rel_turn_in_place_envs=0.15,
+        rel_pure_envs=0.6,
     )
 
     ##
@@ -331,6 +333,9 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # recipe's 0.71 (also microduck's) with commands up to 1.0 rad/s: ignoring
     # a 1.0 rad/s turn earns 13%, and 0.5 rad/s of wobble still keeps 61%.
     cfg.rewards["track_angular_velocity"].params["std"] = math.sqrt(0.5)
+    # Experiment turn_w3_pure: weight 3 (recipe 2). weight 4 (turn_w4) turned but
+    # stopped walking; 2 never learned to turn.
+    cfg.rewards["track_angular_velocity"].weight = 3.0
 
     # Upright: stronger and stricter than the recipe (1.0, std^2 0.2), as in
     # microduck: a 4 deg lean then costs ~0.19 per step instead of ~0.05, so

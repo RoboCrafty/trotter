@@ -54,6 +54,50 @@ class TurnInPlaceVelocityCommandCfg(UniformVelocityCommandCfg):
         return TurnInPlaceVelocityCommand(self, env)
 
 
+class PureAxisVelocityCommand(UniformVelocityCommand):
+    """Shares of stand / pure single-direction / mixed commands.
+
+    Uniform sampling draws all three axes independently, so a command that asks
+    for only one direction is rare (2-5% each). Each resample here puts a robot into:
+      - stand: zero command, share `rel_standing_envs`;
+      - pure: exactly one of the six directions (forward, backward, left, right,
+        turn left, turn right, equally likely), the other two axes zero, magnitude
+        uniform in `pure_ranges` (|vx|, |vy|, |wz|), share `rel_pure_envs`;
+      - mixed: mjlab's normal independent draw on all three axes (the rest).
+    """
+
+    cfg: PureAxisVelocityCommandCfg
+
+    def _resample_command(self, env_ids: torch.Tensor) -> None:
+        super()._resample_command(env_ids)  # mixed draw (+ world/forward options, unused)
+        u = torch.rand(len(env_ids), device=self.device)
+        stand = u < self.cfg.rel_standing_envs
+        pure = ~stand & (u < self.cfg.rel_standing_envs + self.cfg.rel_pure_envs)
+        self.is_standing_env[env_ids] = stand  # replaces the base class's own draw
+        ids = env_ids[pure]
+        if len(ids) == 0:
+            return
+        k = torch.randint(0, 6, (len(ids),), device=self.device)  # 0..5: axis = k // 2, sign by k % 2
+        axis = k // 2
+        sign = 1.0 - 2.0 * (k % 2).float()
+        lo = torch.tensor([r[0] for r in self.cfg.pure_ranges], device=self.device)[axis]
+        hi = torch.tensor([r[1] for r in self.cfg.pure_ranges], device=self.device)[axis]
+        mag = lo + (hi - lo) * torch.rand(len(ids), device=self.device)
+        self.vel_command_b[ids] = 0.0
+        self.vel_command_b[ids, axis] = sign * mag
+        self.vel_command_w[ids] = self.vel_command_b[ids]
+
+
+@dataclass(kw_only=True)
+class PureAxisVelocityCommandCfg(UniformVelocityCommandCfg):
+    rel_pure_envs: float = 0.6
+    # |vx|, |vy|, |wz| ranges of the pure commands (no tiny values: those look like standing).
+    pure_ranges: tuple[tuple[float, float], ...] = ((0.2, 0.4), (0.15, 0.3), (0.4, 1.0))
+
+    def build(self, env: ManagerBasedRlEnv) -> PureAxisVelocityCommand:
+        return PureAxisVelocityCommand(self, env)
+
+
 class foot_flat:
     """Penalize a tilted sole while the foot is on the ground.
 
