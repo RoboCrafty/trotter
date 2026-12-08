@@ -481,8 +481,25 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # them mid-run made tracking worse at every stage, and the policy never
     # recovered (best run so far: tracking peaked at 1500, dropped after the
     # widening at 2000, falls jumped after the one at 4000).
-    cfg.curriculum.pop("command_vel")
     cfg.curriculum.pop("terrain_levels")
+    # Experiment turn_curriculum: staged commands instead of the recipe's widening.
+    # Turning in place was never learned next to walking (gate/gate_hip 0%), and a
+    # heavier turn weight (turn_w4) turned but forgot to walk. So teach them one
+    # after the other: 0-2000 walking only (no yaw), 2000-3000 turning only (no
+    # forward/sideways; the 30% "stand still" robots stay), then all commands
+    # again from 3000 on. Stages apply in order once their step is reached.
+    # Risks: walking fades in stage 2, turning fades in stage 3.
+    cfg.curriculum["command_vel"] = CurriculumTermCfg(
+        func=mdp.commands_vel,
+        params={
+            "command_name": "twist",
+            "velocity_stages": [
+                {"step": 0, "lin_vel_x": (-0.4, 0.4), "lin_vel_y": (-0.3, 0.3), "ang_vel_z": (0.0, 0.0)},
+                {"step": 2000 * 24, "lin_vel_x": (0.0, 0.0), "lin_vel_y": (0.0, 0.0), "ang_vel_z": (-1.0, 1.0)},
+                {"step": 3000 * 24, "lin_vel_x": (-0.4, 0.4), "lin_vel_y": (-0.3, 0.3), "ang_vel_z": (-1.0, 1.0)},
+            ],
+        },
+    )
 
     # Smoothness: raise the action_rate_l2 penalty step by step (recipe: -0.1).
     # Policies so far chattered (actions flipping every step, ~20% of the
