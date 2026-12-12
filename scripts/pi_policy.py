@@ -12,9 +12,10 @@ Web pages (phone on the same Wi-Fi / the Pi's hotspot):
   http://<pi>:8003  live dashboard: state, IMU, gravity, joints, targets, power, timing
 
 Same behaviour as run_policy.py: gyro bias (keep still 1 s), torque on, stand
-up over 1 s, wait for Start, policy at 50 Hz. STOP, a tilt over 35 deg, lost
+up over 1 s, wait for Start, policy at the step it was trained with (stored in the .npz). STOP, a tilt over 35 deg, lost
 servo replies or targets stuck at the limits -> limp until Resume. Ctrl+C
-quits (limp). Every run is logged to ~/servo_logs/policy_<time>.csv.
+quits (limp). Every run is logged to ~/servo_logs/policy_<time>.csv (policy inputs and actions)
+and policy_<time>_servo.csv (target vs measured angle per joint, servo_web.py's format).
 
 IMU mounting: same as run_policy.py (chip upside down, x forward, plus the
 pitch/roll correction in imu_calibration.json if present). Only if the chip
@@ -48,7 +49,7 @@ except ImportError as e:  # e.g. python3-evdev missing: the phone page and Enter
 
 NAMES = list(JOINTS)  # simulation joint order (checked against the export)
 GOAL_POSITION, ACCEL_REG = 42, 41
-POLICY_DT = 0.02  # 50 Hz, as trained
+POLICY_DT = 0.02  # 50 Hz: only the fallback for an .npz that doesn't store its step
 MAX_TILT = 35.0  # deg: past this it's falling
 TARGET_LIMITS = {"thigh": (-100.0, 100.0), "hip": (-45.0, 45.0), "knee": (-100.0, 60.0)}  # deg
 MAX_CMD = (0.5, 0.5, 1.5)  # vx [m/s], vy [m/s], yaw rate [rad/s] at full stick
@@ -476,6 +477,8 @@ def main():
     parser.add_argument("--calibrate-imu", action="store_true", help="measure how the IMU is mounted")
     parser.add_argument("--scale", type=float, default=1.0,
                         help="multiply the policy's joint offsets (e.g. 0.5 for a gentle first try)")
+    parser.add_argument("--dt", type=float,
+                        help="policy step in seconds, if the .npz doesn't say (0.01 for runs since dec2, 0.02 before)")
     args = parser.parse_args()
 
     port = open_port()
@@ -494,6 +497,13 @@ def main():
         sys.exit(f"Joint order differs: policy {meta['joints']} vs servos {NAMES}")
     actor_input = ActorInput(meta["layout"])
     action_scale = meta["action_scale"]
+    # Run at the step the policy was trained with (re-export with export_policy.py to store it).
+    policy_dt = args.dt or meta.get("policy_dt")
+    if policy_dt is None:
+        policy_dt = POLICY_DT
+        print(f"WARNING: this .npz doesn't store its policy step: assuming {policy_dt * 1000:.0f} ms. Runs since "
+              "dec2 were trained at 10 ms: re-export it or pass --dt 0.01.")
+    print(f"Policy step: {policy_dt * 1000:.0f} ms ({1 / policy_dt:.0f} Hz)")
     print(f"Policy {meta['checkpoint']}: inputs " + ", ".join(
         f"{n} x{h}" if h > 1 else n for n, _, h in meta["layout"]))
     web = Web()
@@ -613,6 +623,16 @@ def main():
     log.writerow(["t", *(f"in_{i}" for i in range(sum(d * h for _, d, h in meta["layout"]))),
                   *(f"action_{n}" for n in NAMES), *(f"target_{n}" for n in NAMES),
                   "volts_min", "amps_total", "segment", "loop_ms", "missing"])
+    # Second log, same columns as servo_web.py's sine logs, so scripts/actuator_replay.py and
+    # the same plots work on it: one row per policy step with the target sent (cmd_*, degrees,
+    # at t_cmd) and the angle measured just before it (meas_*, at t_read), plus speed, current,
+    # torque, temperature and the IMU. A servo that missed its reply has empty meas/speed/...
+    servo_path = log_path[:-4] + "_servo.csv"
+    servo_file = open(servo_path, "w", newline="")
+    servo_log = csv.writer(servo_file)
+    servo_log.writerow(["t_cmd", "t_read", *(f"cmd_{n}" for n in NAMES), *(f"meas_{n}" for n in NAMES), "volts",
+                        *(f"{k}_{n}" for n in NAMES for k in ("speed", "current", "torque", "temp")),
+                        "imu_t", "gyro_x", "gyro_y", "gyro_z", "accel_x", "accel_y", "accel_z"])
     n_rows = 0
     t_start = next_tick = time.monotonic()
     tick = 0
@@ -661,6 +681,7 @@ def main():
                     print('type e.g. "0.2 0 0" (vx vy yaw)')
             command = typed if typed is not None else web.current()
             st = read_state(port)
+            t_read = time.monotonic() - t_start
             # A servo that misses a reply: use its last reading for up to 5 steps (100 ms), then pause.
             missing = [n for n in NAMES if st[n] is None]
             for n in NAMES:
@@ -701,22 +722,31 @@ def main():
                 continue
             if not args.dry_run:
                 sync_write_targets(port, target)
-            t = time.monotonic() - t_start
+            t = t_cmd = time.monotonic() - t_start
             loop_ms = round((time.monotonic() - t_loop) * 1000, 1)
             volts = min(st[n]["volts"] for n in NAMES)
             amps = sum(st[n]["current"] for n in NAMES)
             log.writerow([round(t, 4), *actor.round(4), *action.round(4), *target.round(2),
                           volts, round(amps, 3), segment, loop_ms, " ".join(missing)])
+            # Servo log row: `st` already holds last-known values for a missed reply; blank those.
+            servo_log.writerow([
+                round(t_cmd, 4), round(t_read, 4), *target.round(3),
+                *("" if n in missing else round(st[n]["angle"], 3) for n in NAMES), volts,
+                *[x for n in NAMES for x in (("", "", "", "") if n in missing else
+                  (round(st[n]["speed"], 3), round(st[n]["current"], 3), round(st[n]["torque"], 3), st[n]["temp"]))],
+                *([round(imu[-1]["t"], 4), *(round(v, 4) for v in (*imu[-1]["gyro"], *imu[-1]["accel"]))]
+                  if imu and "t" in imu[-1] else [""] * 7)])
             n_rows += 1
             if n_rows % 25 == 0:
                 log_file.flush()
+                servo_file.flush()
             if tick % 2 == 0:  # dashboard at 25 Hz
                 publish(st, w, g, target, command, loop_ms, sum(missed.values()))
             if args.dry_run or tick % 25 == 0:
                 print(f"t {t:6.2f}  tilt {tilt:4.1f}  {volts:.1f} V {amps:4.1f} A  loop {loop_ms:4.1f} ms  "
                       f"q {np.degrees(q).round(0)}  target {target.round(0)}")
             tick += 1
-            next_tick += POLICY_DT
+            next_tick += policy_dt
             if time.monotonic() > next_tick:
                 next_tick = time.monotonic()  # late: don't catch up with a double step
             time.sleep(max(next_tick - time.monotonic(), 0))
@@ -724,7 +754,9 @@ def main():
         pass
     finally:
         log_file.close()
+        servo_file.close()
         print("Logged", n_rows, "steps to", log_path)
+        print("Servo log (cmd vs measured, for actuator_replay.py):", servo_path)
         try:
             torque_off(port)
             print("Limp.")

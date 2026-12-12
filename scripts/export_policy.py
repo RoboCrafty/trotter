@@ -11,6 +11,7 @@ on random inputs.
 
 import argparse
 import json
+import re
 import os
 import sys
 from dataclasses import asdict
@@ -36,6 +37,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("checkpoint")
     parser.add_argument("--out", help="default: the checkpoint path with .npz")
+    parser.add_argument("--dt", type=float, help="policy step in seconds (default: decimation in the run's "
+                        "params/env.yaml next to the checkpoint x the simulation step)")
     args = parser.parse_args()
 
     cfg = trotter_flat_env_cfg(play=True)
@@ -73,6 +76,22 @@ def main():
         "action_scale": float(TROTTER_ACTION_SCALE),
         "clip_actions": agent.clip_actions,
     }
+    # The policy step the policy was TRAINED with (10 ms for runs since dec2, 20 ms before). pi_policy.py
+    # must run it at the same rate: the observation delays, the gait timing and the target hold
+    # all depend on it. Not this checkout's config (it may differ from the run's).
+    sim_dt = env.unwrapped.step_dt / cfg.decimation
+    env_yaml = os.path.join(os.path.dirname(os.path.abspath(args.checkpoint)), "params", "env.yaml")
+    m = re.search(r"^decimation:\s*(\d+)", open(env_yaml).read(), re.M) if os.path.exists(env_yaml) else None
+    if args.dt:
+        policy_dt = args.dt
+    elif m:
+        policy_dt = int(m.group(1)) * sim_dt
+    else:
+        policy_dt = env.unwrapped.step_dt
+        print(f"WARNING: no params/env.yaml next to the checkpoint: policy step {policy_dt * 1000:.0f} ms is from "
+              "this checkout's config. Check it, or pass --dt (0.01 for runs since dec2, 0.02 before).")
+    meta["policy_dt"] = round(policy_dt, 6)
+    print(f"Policy step: {policy_dt * 1000:.0f} ms")
     out = args.out or os.path.splitext(args.checkpoint)[0] + ".npz"
     np.savez(out, meta=json.dumps(meta), **arrays)
 
