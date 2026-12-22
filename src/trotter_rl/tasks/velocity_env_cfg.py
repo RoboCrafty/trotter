@@ -256,6 +256,14 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         # (velocity 20-50 ms), re-drawn every 500 steps.
         obs_term.delay_min_lag, obs_term.delay_max_lag = (2, 5) if term == "joint_vel" else (0, 4)
         obs_term.delay_update_period = 500
+    # History (experiment hist10): the policy saw a single frame (27 numbers) but acts through
+    # ~100 ms of servo lag and sensor delay = 10 policy steps, with nothing telling it what is
+    # still on its way (mjlab's recipe is single-frame too, but gives the actor base_lin_vel).
+    # Give it the last 10 readings (100 ms) of the sensors and of its own actions; the command
+    # stays a single reading. Input: 24 x 10 + 3 = 243. Set per term (not on the group) because
+    # export_policy.py reads each term's history_length for the robot-side layout.
+    for term in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions"):
+        cfg.observations["actor"].terms[term].history_length = 10
 
     ##
     # Events: resets and randomization.
