@@ -488,6 +488,10 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         params={"sensor_name": body_ground.name, "force_threshold": 1.0},
     )
     # (robust_v1: the tiles have edges again, so the recipe's out_of_terrain_bounds stays.)
+    # robust_v1: a robot whose physics state goes NaN is reset instead of crashing the whole run
+    # (2026-12-22: one of 8192 robots made the critic observations NaN at iteration 962 and
+    # rsl_rl stopped training).
+    cfg.terminations["nan_detection"] = TerminationTermCfg(func=mdp.nan_detection, time_out=False)
 
     ##
     # Curriculum.
