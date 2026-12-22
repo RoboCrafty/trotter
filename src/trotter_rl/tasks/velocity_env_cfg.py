@@ -86,7 +86,7 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # robust_v1: mildly uneven ground instead of a perfectly flat plane. The recipe's rough
     # terrain (stairs up to 10 cm, slopes up to 45 deg, bumps of 2-10 cm) is made for a 1.3 m
     # humanoid; for a 0.34 m robot it would be impossible. Here: 40% flat tiles, 30% bumps of at
-    # most 6 mm and 30% of at most 12 mm (a few % of its height), smoothed over ~10 cm so they
+    # most 6 mm and 30% of at most 12 mm (a few % of its height), smoothed over ~20 cm so they
     # are gentle undulations rather than spikes. No stairs, no slopes. Fixed difficulty (no
     # terrain curriculum). Heights are random per tile at startup.
     assert cfg.scene.terrain is not None
@@ -100,10 +100,10 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             "flat": flat(proportion=0.4),
             "bumps_6mm": random_rough(
                 proportion=0.3, noise_range=(0.0, 0.006), noise_step=0.002, vertical_scale=0.001,
-                horizontal_scale=0.05, downsampled_scale=0.1, border_width=0.25),
+                horizontal_scale=0.1, downsampled_scale=0.2, border_width=0.25),
             "bumps_12mm": random_rough(
                 proportion=0.3, noise_range=(0.0, 0.012), noise_step=0.002, vertical_scale=0.001,
-                horizontal_scale=0.05, downsampled_scale=0.1, border_width=0.25),
+                horizontal_scale=0.1, downsampled_scale=0.2, border_width=0.25),
         },
         add_lights=True,
     )
