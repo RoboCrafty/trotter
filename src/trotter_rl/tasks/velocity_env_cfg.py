@@ -230,7 +230,10 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     for term in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel"):
         obs_term = cfg.observations["actor"].terms[term]
         # Lags are in policy steps (10 ms now): 0-2 steps = 0-20 ms, re-drawn every 500 steps (5 s).
-        obs_term.delay_min_lag, obs_term.delay_max_lag = 0, 2
+        # robust_v1: the real velocity reading is 20 ms behind the position (measured on the Pi,
+        # 2026-12-22), and the policy was fragile past 20 ms of extra delay in sim: 0-40 ms
+        # (velocity 20-50 ms), re-drawn every 500 steps.
+        obs_term.delay_min_lag, obs_term.delay_max_lag = (2, 5) if term == "joint_vel" else (0, 4)
         obs_term.delay_update_period = 500
 
     ##
@@ -244,9 +247,10 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # Base center of mass: shifted a little at random (real CoM differs from CAD).
     cfg.events["base_com"].params["asset_cfg"].body_names = (BASE_BODY,)
     cfg.events["base_com"].params["ranges"] = {
-        0: (-0.015, 0.015),  # x [m]
-        1: (-0.015, 0.015),  # y [m]
-        2: (-0.015, 0.015),  # z [m]
+        # robust_v1: +-2.5 cm (was 1.5): in sim the policy falls at +4 cm.
+        0: (-0.025, 0.025),  # x [m]
+        1: (-0.025, 0.025),  # y [m]
+        2: (-0.025, 0.025),  # z [m]
     }
     # Link masses: each body (base and every leg link) gets its own random
     # mass, +-5% (microduck's range), inertia scaled with it (the weighed masses aren't exact,
@@ -276,8 +280,10 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # "trains a permanently nervous gait"). Before, our pushes ramped up to
     # +-0.3 in x/y/z plus rotations every 1-3 s; turning tracking halved when
     # they reached full strength (iteration 3000, runs of 2026-11-29).
-    cfg.events["push_robot"].interval_range_s = (3.0, 6.0)
-    cfg.events["push_robot"].params["velocity_range"] = {"x": (-0.3, 0.3), "y": (-0.3, 0.3)}
+    # robust_v1: much gentler (the 0.3 m/s was copied from microduck, never tuned for a 0.34 m
+    # robot): +-0.1 m/s every 5-10 s.
+    cfg.events["push_robot"].interval_range_s = (5.0, 10.0)
+    cfg.events["push_robot"].params["velocity_range"] = {"x": (-0.1, 0.1), "y": (-0.1, 0.1)}
 
     ##
     # Rewards.

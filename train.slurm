@@ -36,6 +36,7 @@ export WARP_CACHE_PATH=/tmp/$USER/warp_cache
 
 uv run train Trotter-Velocity-Flat --env.scene.num-envs 8192 \
     ${TROTTER_VARIANT:+--agent.run-name "$TROTTER_VARIANT"} "$@"
+train_status=$?  # the job's exit code must be training's, not the benchmark's
 
 # Benchmark the run this job just trained. Its folder is the one training printed into this
 # job's own log ("Logging experiment in directory: ..."), so parallel jobs can't mix up.
@@ -49,3 +50,4 @@ if [ -n "$run" ] && [ -d "$run" ]; then
 else
     echo "run folder not found in the job log, skipping benchmark"
 fi
+exit $train_status

@@ -227,13 +227,21 @@ SERVO_P_GAIN = 32
 # Command delay: policy output -> servo, measured ~30 ms on the real robot
 # (ESP32 tick, USB, Python loop, servo). 3-8 physics steps of 5 ms = 15-40 ms,
 # re-drawn every step (jitter), like microduck.
-TROTTER_ACTUATOR_CFG = BamActuatorCfg(
-    motor_name="feetech_sts3215_7_4V",
-    model="m6",
-    kp_fw=float(SERVO_P_GAIN),
-    target_names_expr=("joint_.*",),
-    delay_min_lag=3,
-    delay_max_lag=8,
+# Experiment robust_v1: BAM m6 scaled to each servo's gear ratio (bam_params: C044 1:191 for thighs and
+# hips, C046 1:147 for knees) and only 0-10 ms of extra command delay. Replaying the real runs of
+# 2026-12-12 (scripts/actuator_replay.py), the model above ("m6" + 15-40 ms delay) lagged the
+# command by 100 ms on average, m6 alone 71 ms, scaled 57 ms, the real robot 61 ms: the policies
+# were trained on servos ~40 ms slower than the real ones. The BAM json already has its own 5 ms.
+_BAM_PARAMS = Path(__file__).parent / "bam_params"
+TROTTER_ACTUATOR_CFGS = tuple(
+    BamActuatorCfg(
+        json_path=str(_BAM_PARAMS / f"sts3215_{servo}_m6.json"),
+        kp_fw=float(SERVO_P_GAIN),
+        target_names_expr=names,
+        delay_min_lag=0,
+        delay_max_lag=2,
+    )
+    for servo, names in (("c044", ("joint_thigh_.*", "joint_hip_.*")), ("c046", ("joint_knee_.*",)))
 )
 
 ##
@@ -304,7 +312,7 @@ TROTTER_ACTION_SCALE = 0.5
 ##
 
 TROTTER_ARTICULATION = EntityArticulationInfoCfg(
-    actuators=(TROTTER_ACTUATOR_CFG,),
+    actuators=TROTTER_ACTUATOR_CFGS,
     # Treat 90% of each joint's range as the "soft" limit. Rewards can penalise
     # the policy for going past it, so it learns to stay away from the hard
     # stops (where real servos/parts get damaged).
