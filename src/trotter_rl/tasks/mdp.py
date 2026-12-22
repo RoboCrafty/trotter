@@ -208,3 +208,41 @@ def standing_joint_motion(
     standing = torch.linalg.norm(command[:, :3], dim=1) < threshold
     joint_vel = env.scene[asset_cfg.name].data.joint_vel[:, asset_cfg.joint_ids]
     return standing.float() * torch.sum(torch.square(joint_vel), dim=1)
+
+
+class track_velocity_averaged:
+    """Velocity tracking on the base velocity averaged over about one step, not at each instant.
+
+    mjlab's tracking terms score the velocity of this very moment. An ankle-less biped lurches
+    with every step, so a walker that follows the command on average still loses half the reward:
+    measured 2026-12-22 (hip_open 6000, 0.22 m/s at a 0.3 command), it got 52% of the loose
+    linear term instead of the 94% its mean speed is worth, and standing still earned the same
+    total as walking (5.00 vs 5.00 per step). The averaged terms put the walker 0.5-1.4 ahead.
+
+    The average is exponential (time constant `tau`, 0.3 s ~ one step), kept per robot and
+    cleared at reset. After a new command it lags for ~tau, the same for every policy.
+      kind="linear":  exp(-|command_xy - mean v_xy|^2 / std^2)   (vertical speed no longer counts)
+      kind="angular": exp(-((command_yaw - mean yaw rate)^2 + roll/pitch rate^2) / std^2)
+    Roll and pitch rates stay instantaneous on purpose: with a yaw-only term earlier policies
+    jittered (see velocity_env_cfg.py). Rewards only: the policy's inputs don't change.
+    """
+
+    def __init__(self, cfg, env: ManagerBasedRlEnv):
+        self._avg = torch.zeros(env.num_envs, 3, device=env.device)
+        self._linear = cfg.params["kind"] == "linear"
+        assert cfg.params["kind"] in ("linear", "angular")
+
+    def reset(self, env_ids=None) -> None:
+        self._avg[slice(None) if env_ids is None else env_ids] = 0.0
+
+    def __call__(self, env: ManagerBasedRlEnv, kind: str, std: float, command_name: str, tau: float = 0.3) -> torch.Tensor:
+        del kind  # Used in __init__.
+        robot = env.scene["robot"].data
+        command = env.command_manager.get_command(command_name)
+        vel = robot.root_link_lin_vel_b if self._linear else robot.root_link_ang_vel_b
+        self._avg += min(env.step_dt / tau, 1.0) * (vel - self._avg)
+        if self._linear:
+            error = torch.sum(torch.square(command[:, :2] - self._avg[:, :2]), dim=1)
+        else:
+            error = torch.square(command[:, 2] - self._avg[:, 2]) + torch.sum(torch.square(vel[:, :2]), dim=1)
+        return torch.exp(-error / std**2)

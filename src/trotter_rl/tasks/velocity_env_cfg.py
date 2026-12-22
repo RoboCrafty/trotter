@@ -358,6 +358,17 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # recipe's 0.71 (also microduck's) with commands up to 1.0 rad/s: ignoring
     # a 1.0 rad/s turn earns 13%, and 0.5 rad/s of wobble still keeps 61%.
     cfg.rewards["track_angular_velocity"].params["std"] = math.sqrt(0.5)
+    # robust_v1 never walked (0.01-0.04 m/s at a 0.3 command, checkpoints 1650-6250), and the
+    # numbers show why: with the instantaneous terms above, standing still earned as much as
+    # hip_open's walk (5.00 vs 5.00 per step at forward 0.3), so walking was a coin flip. All
+    # three tracking terms now score the velocity averaged over ~one step (0.3 s), same stds
+    # and weights: see trotter_mdp.track_velocity_averaged. Offline, same two checkpoints:
+    # walker vs stander 6.32 vs 5.08 at forward 0.3, 5.41 vs 4.62 at 0.4, 6.07 vs 5.59 at 0.2.
+    for name, kind in (("track_linear_velocity", "linear"), ("track_linear_velocity_fine", "linear"),
+                       ("track_angular_velocity", "angular")):
+        term = cfg.rewards[name]
+        term.func = trotter_mdp.track_velocity_averaged
+        term.params = {"kind": kind, "std": term.params["std"], "command_name": term.params["command_name"]}
 
     # Upright: stronger and stricter than the recipe (1.0, std^2 0.2), as in
     # microduck: a 4 deg lean then costs ~0.19 per step instead of ~0.05, so
