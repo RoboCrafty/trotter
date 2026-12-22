@@ -523,7 +523,8 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     )
 
     # A curriculum changes the task during training, from easy to hard.
-    # One PPO iteration = 24 env steps, so "step": 500 * 24 = iteration 500.
+    # One PPO iteration = 48 env steps (rl_cfg.py num_steps_per_env; 24 before the ppo10ms
+    # experiment), so "step": 500 * 48 = iteration 500.
     # The recipe's two curricula don't fit: one raises the command speed up to
     # 3 m/s, the other makes rough terrain harder (we're on flat ground).
     # No speed curriculum: the command ranges set above stay fixed. Widening
@@ -546,9 +547,9 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             "reward_name": "action_rate_l2",
             "stages": [
                 {"step": 0, "weight": -0.1},
-                {"step": 500 * 24, "weight": -0.3},
-                {"step": 1000 * 24, "weight": -0.6},
-                {"step": 1500 * 24, "weight": -1.0},
+                {"step": 500 * 48, "weight": -0.3},
+                {"step": 1000 * 48, "weight": -0.6},
+                {"step": 1500 * 48, "weight": -1.0},
             ],
         },
     )

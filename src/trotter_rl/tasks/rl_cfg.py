@@ -43,8 +43,14 @@ def trotter_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
             learning_rate=1.0e-3,
             # "adaptive" adjusts the learning rate to keep KL near desired_kl.
             schedule="adaptive",
-            gamma=0.99,
-            lam=0.95,
+            # Experiment ppo10ms: these were set for a 20 ms policy step and not changed when it
+            # went to 10 ms (dec2), which halved every time scale in seconds: how far ahead
+            # rewards count (gamma 0.99: ~2 s -> ~1 s), the advantage window (lam) and the
+            # rollout (24 steps: 0.48 s -> 0.24 s, less than one step of a walk). A step costs
+            # now and pays back over the next second; standing pays at once. Restored in
+            # seconds: gamma 0.995, lam 0.975, 48 steps per iteration (below).
+            gamma=0.995,
+            lam=0.975,
             desired_kl=0.01,
             max_grad_norm=1.0,
         ),
@@ -55,6 +61,6 @@ def trotter_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
         # stay on the training machine in logs/rsl_rl/trotter_velocity/.
         upload_model=False,
         save_interval=50,
-        num_steps_per_env=24,
+        num_steps_per_env=48,
         max_iterations=10_000,
     )
