@@ -51,6 +51,8 @@ from mjlab.sensor import (
 from mjlab.tasks.velocity import mdp
 from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
 from mjlab.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
+from mjlab.terrains.config import flat, random_rough
+from mjlab.terrains.terrain_generator import TerrainGeneratorCfg
 
 from bam.mjlab import bam_init
 
@@ -81,11 +83,30 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # Scene: flat ground + our robot + sensors.
     ##
 
-    # The recipe defaults to rough terrain. Start with flat ground: much easier
-    # to learn, and rough terrain can come later.
+    # robust_v1: mildly uneven ground instead of a perfectly flat plane. The recipe's rough
+    # terrain (stairs up to 10 cm, slopes up to 45 deg, bumps of 2-10 cm) is made for a 1.3 m
+    # humanoid; for a 0.34 m robot it would be impossible. Here: 40% flat tiles, 30% bumps of at
+    # most 6 mm and 30% of at most 12 mm (a few % of its height), smoothed over ~10 cm so they
+    # are gentle undulations rather than spikes. No stairs, no slopes. Fixed difficulty (no
+    # terrain curriculum). Heights are random per tile at startup.
     assert cfg.scene.terrain is not None
-    cfg.scene.terrain.terrain_type = "plane"
-    cfg.scene.terrain.terrain_generator = None
+    cfg.scene.terrain.terrain_type = "generator"
+    cfg.scene.terrain.terrain_generator = TerrainGeneratorCfg(
+        size=(8.0, 8.0),
+        border_width=20.0,
+        num_rows=4,
+        num_cols=8,
+        sub_terrains={
+            "flat": flat(proportion=0.4),
+            "bumps_6mm": random_rough(
+                proportion=0.3, noise_range=(0.0, 0.006), noise_step=0.002, vertical_scale=0.001,
+                horizontal_scale=0.05, downsampled_scale=0.1, border_width=0.25),
+            "bumps_12mm": random_rough(
+                proportion=0.3, noise_range=(0.0, 0.012), noise_step=0.002, vertical_scale=0.001,
+                horizontal_scale=0.05, downsampled_scale=0.1, border_width=0.25),
+        },
+        add_lights=True,
+    )
 
     # "robot" is the name every term uses to refer to it (entity_name="robot").
     cfg.scene.entities = {"robot": get_trotter_robot_cfg()}
@@ -455,8 +476,7 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         func=mdp.illegal_contact,
         params={"sensor_name": body_ground.name, "force_threshold": 1.0},
     )
-    # No terrain edges on an infinite plane.
-    cfg.terminations.pop("out_of_terrain_bounds")
+    # (robust_v1: the tiles have edges again, so the recipe's out_of_terrain_bounds stays.)
 
     ##
     # Curriculum.
