@@ -54,6 +54,11 @@ def trotter_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
             desired_kl=0.01,
             max_grad_norm=1.0,
         ),
+        # Actions are clipped to +-5 (x 0.5 rad action scale = +-2.5 rad, past every joint limit).
+        # Without a clip, a robot now and then produced enormous actions; action_rate_l2 then
+        # reached -2.8e10, the value loss 1e27, and the run degraded until the noise std went
+        # invalid ("normal expects all elements of std >= 0.0": ppo10ms at 7496, hip_open at 9999).
+        clip_actions=5.0,
         experiment_name="trotter_velocity",
         wandb_project="mjlab_trotter",
         # Don't upload checkpoints (.pt, ~4.4 MB each, one every save_interval)
