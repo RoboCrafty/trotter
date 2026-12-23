@@ -382,6 +382,16 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         term = cfg.rewards[name]
         term.func = trotter_mdp.track_velocity_averaged
         term.params = {"kind": kind, "std": term.params["std"], "command_name": term.params["command_name"]}
+    # Strict turning term (experiment yawfine), like track_linear_velocity_fine for speed. ppo10ms
+    # checkpoint 7450 steps and follows commands but doesn't hold its heading: on a pure forward
+    # command each robot drifts its own way, 73-82 deg on average in 10 s (up to 229), covering
+    # 1.8 m of 4 m in a straight line. With the loose term alone (std 0.71 rad/s) a drift of
+    # 0.15 rad/s costs 4%; here (std 0.2, yaw rate averaged over 0.3 s, no wobble in it) it costs 43%.
+    cfg.rewards["track_angular_velocity_fine"] = RewardTermCfg(
+        func=trotter_mdp.track_velocity_averaged,
+        weight=1.0,
+        params={"kind": "yaw", "std": 0.2, "command_name": "twist"},
+    )
 
     # Upright: stronger and stricter than the recipe (1.0, std^2 0.2), as in
     # microduck: a 4 deg lean then costs ~0.19 per step instead of ~0.05, so

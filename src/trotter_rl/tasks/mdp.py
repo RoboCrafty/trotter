@@ -223,14 +223,16 @@ class track_velocity_averaged:
     cleared at reset. After a new command it lags for ~tau, the same for every policy.
       kind="linear":  exp(-|command_xy - mean v_xy|^2 / std^2)   (vertical speed no longer counts)
       kind="angular": exp(-((command_yaw - mean yaw rate)^2 + roll/pitch rate^2) / std^2)
+      kind="yaw":     exp(-(command_yaw - mean yaw rate)^2 / std^2)   (for a strict term: no wobble in it)
     Roll and pitch rates stay instantaneous on purpose: with a yaw-only term earlier policies
     jittered (see velocity_env_cfg.py). Rewards only: the policy's inputs don't change.
     """
 
     def __init__(self, cfg, env: ManagerBasedRlEnv):
         self._avg = torch.zeros(env.num_envs, 3, device=env.device)
-        self._linear = cfg.params["kind"] == "linear"
-        assert cfg.params["kind"] in ("linear", "angular")
+        self._kind = cfg.params["kind"]
+        self._linear = self._kind == "linear"
+        assert self._kind in ("linear", "angular", "yaw")
 
     def reset(self, env_ids=None) -> None:
         self._avg[slice(None) if env_ids is None else env_ids] = 0.0
@@ -243,6 +245,8 @@ class track_velocity_averaged:
         self._avg += min(env.step_dt / tau, 1.0) * (vel - self._avg)
         if self._linear:
             error = torch.sum(torch.square(command[:, :2] - self._avg[:, :2]), dim=1)
+        elif self._kind == "yaw":
+            error = torch.square(command[:, 2] - self._avg[:, 2])
         else:
             error = torch.square(command[:, 2] - self._avg[:, 2]) + torch.sum(torch.square(vel[:, :2]), dim=1)
         return torch.exp(-error / std**2)
