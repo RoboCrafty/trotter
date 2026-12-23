@@ -530,7 +530,13 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
     # Keep a torque reserve (experiment effort, see trotter_mdp.servo_effort): torque above 60%
     # of stall costs, and the term logs servo effort and current to W&B.
-    cfg.rewards["servo_effort"] = RewardTermCfg(func=trotter_mdp.servo_effort, weight=-2.0, params={"margin": 0.6})
+    # Weight -2 changed nothing in 1700 iterations (effort_over_80 0.47 -> 0.47, the penalty was
+    # ~3% of the reward): now -10. TROTTER_EFFORT_WEIGHT overrides it for weight tests.
+    cfg.rewards["servo_effort"] = RewardTermCfg(
+        func=trotter_mdp.servo_effort,
+        weight=float(os.environ.get("TROTTER_EFFORT_WEIGHT", "-10.0")),
+        params={"margin": 0.6},
+    )
 
     # Don't march in place at a zero command (see trotter_mdp.standing_joint_motion).
     # Marching policies cost 14-19 here; at -0.03 that is 0.4-0.55 per step, about a
