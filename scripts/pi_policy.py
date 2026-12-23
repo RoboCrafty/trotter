@@ -218,14 +218,16 @@ button { font-size:18px; padding:14px 20px; border-radius:12px; border:0; backgr
 #stop { background:#c0392b; font-size:24px; padding:18px 60px; font-weight:700 }
 #start { background:#27ae60 }
 #info { font-variant-numeric:tabular-nums; color:#aaa }
+#side { flex:1; height:44px; accent-color:#3a7bd5 }
 a { color:#6af }
 </style></head><body>
 <div class="row"><button id="start">Start / Resume</button><span id="state" style="align-self:center">-</span></div>
 <div id="info">vx 0.00  vy 0.00  turn 0.00</div>
 <div id="pad"><div id="knob"></div></div>
-<div class="row"><button id="left">&#9664; side</button><button id="right">side &#9654;</button></div>
+<div class="row" style="align-items:center;width:min(90vw,380px)"><span>&#9664; side</span>
+ <input id="side" type="range" min="-1" max="1" step="0.05" value="0"><span>side &#9654;</span></div>
 <button id="stop">STOP (limp)</button>
-<div style="color:#777;font-size:13px">up/down = walk, left/right = turn. Keys: arrows, A/D = side. Release = stand.
+<div style="color:#777;font-size:13px">up/down = walk, left/right = turn, slider = side. Keys: arrows, A/D = side. Release = stand.
  &nbsp; <a id="dash" href="#">dashboard</a></div>
 <script>
 const MAX = MAX_CMD_JSON;
@@ -243,11 +245,11 @@ function release() { sx = sy = 0; knob.style.left = knob.style.top = "50%"; }
 pad.addEventListener("pointerdown", e => { pad.setPointerCapture(e.pointerId); setStick(e); });
 pad.addEventListener("pointermove", e => { if (e.buttons || e.pointerType === "touch") setStick(e); });
 pad.addEventListener("pointerup", release); pad.addEventListener("pointercancel", release);
-for (const [id, v] of [["left", 1], ["right", -1]]) {
-  const b = document.getElementById(id);
-  b.addEventListener("pointerdown", () => side = v);
-  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(ev, () => side = 0);
-}
+// Side slider: left = step left (+vy), proportional; springs back to 0 (stand) when released.
+const slider = document.getElementById("side");
+slider.addEventListener("input", () => side = -parseFloat(slider.value));
+for (const ev of ["pointerup", "pointercancel", "touchend", "change", "blur"])
+  slider.addEventListener(ev, () => { slider.value = 0; side = 0; });
 addEventListener("keydown", e => { keys[e.key.toLowerCase()] = true; if (e.key.startsWith("Arrow")) e.preventDefault(); });
 addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
 document.getElementById("stop").onclick = () => fetch("/stop");
