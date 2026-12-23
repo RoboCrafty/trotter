@@ -240,6 +240,14 @@ TROTTER_ACTUATOR_CFGS = tuple(
         target_names_expr=names,
         delay_min_lag=0,
         delay_max_lag=2,
+        # Experiment effort: supply sag, as measured on the robot on 2026-12-23 (7.5 V idle,
+        # 5.2-6.1 V at 10-17 A: 0.10-0.17 Ohm between the supply and the servos). Each robot gets
+        # its own idle voltage and series resistance; BAM lowers the voltage by resistance x the
+        # current its servos draw, so they get weaker and slower exactly when they work hard.
+        # (BAM sums the current per servo group, not over all six: hence the wider upper end.)
+        vin_range=(7.0, 8.2),
+        vin_drop_resistance_range=(0.05, 0.25),
+        vin_min=5.0,
     )
     for servo, names in (("c044", ("joint_thigh_.*", "joint_hip_.*")), ("c046", ("joint_knee_.*",)))
 )

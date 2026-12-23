@@ -250,3 +250,48 @@ class track_velocity_averaged:
         else:
             error = torch.square(command[:, 2] - self._avg[:, 2]) + torch.sum(torch.square(vel[:, :2]), dim=1)
         return torch.exp(-error / std**2)
+
+
+class servo_effort:
+    """Penalize servo torque close to the stall torque, and log how hard the servos work.
+
+    The servo model caps the torque but using all of it costs nothing, and yawfine 7499 walks
+    with the hip-roll servos at ~96% of stall (top 10% of the time; some joint above 80% for
+    41-48% of the time). On the real robot (2026-12-23) that leaves nothing to catch a fall:
+    10-17 A peaks, supply down to 5.2-6.1 V, a fall within seconds of every walk command.
+    Cost = sum over joints of max(0, |torque| / stall - margin)^2, stall = kt * 7.4 V / R of
+    each joint's servo (C044 1.90 N m, C046 knees 1.46 N m): free below `margin`, 0.13 per
+    joint at 96% with margin 0.6.
+
+    Logged to W&B (means over all robots, per step):
+      Metrics/effort_thigh, effort_hip, effort_knee: mean |torque| / stall
+      Metrics/effort_over_80: share of robots with a joint above 80% of stall
+      Metrics/servo_current_mean, servo_current_p99: estimated total current sum(|torque| / kt) [A]
+    """
+
+    def __init__(self, cfg, env: ManagerBasedRlEnv):
+        robot = env.scene["robot"]
+        n = len(robot.joint_names)
+        self._stall = torch.zeros(n, device=env.device)
+        self._kt = torch.zeros(n, device=env.device)
+        for act in robot.actuators:
+            bam = act._bam_model
+            self._stall[act.target_ids] = float(bam.kt.value) * 7.4 / float(bam.R.value)
+            self._kt[act.target_ids] = float(bam.kt.value)
+        assert (self._stall > 0).all(), self._stall
+        self._groups = {k: [i for i, name in enumerate(robot.joint_names) if k in name] for k in ("thigh", "hip", "knee")}
+
+    def reset(self, env_ids=None) -> None:
+        del env_ids
+
+    def __call__(self, env: ManagerBasedRlEnv, margin: float = 0.6) -> torch.Tensor:
+        torque = env.scene["robot"].data.qfrc_actuator[:, -len(self._stall):].abs()
+        effort = torque / self._stall
+        current = torch.sum(torque / self._kt, dim=1)
+        log = env.extras["log"]
+        for name, ids in self._groups.items():
+            log[f"Metrics/effort_{name}"] = effort[:, ids].mean()
+        log["Metrics/effort_over_80"] = (effort > 0.8).any(dim=1).float().mean()
+        log["Metrics/servo_current_mean"] = current.mean()
+        log["Metrics/servo_current_p99"] = torch.quantile(current, 0.99)
+        return torch.sum(torch.square(torch.clamp(effort - margin, min=0.0)), dim=1)

@@ -528,6 +528,10 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         params={"sensor_name": feet_ground.name, "foot_geoms": FOOT_GEOMS},
     )
 
+    # Keep a torque reserve (experiment effort, see trotter_mdp.servo_effort): torque above 60%
+    # of stall costs, and the term logs servo effort and current to W&B.
+    cfg.rewards["servo_effort"] = RewardTermCfg(func=trotter_mdp.servo_effort, weight=-2.0, params={"margin": 0.6})
+
     # Don't march in place at a zero command (see trotter_mdp.standing_joint_motion).
     # Marching policies cost 14-19 here; at -0.03 that is 0.4-0.55 per step, about a
     # fifth of what tracking pays (the same scale as foot_flat).
