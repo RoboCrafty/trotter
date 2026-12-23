@@ -264,6 +264,11 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # export_policy.py reads each term's history_length for the robot-side layout.
     for term in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions"):
         cfg.observations["actor"].terms[term].history_length = 10
+    # NaN readings are replaced by 0 instead of stopping the run. Twice (iterations 962 and 4502)
+    # one robot's critic observation went NaN and rsl_rl aborted training; the nan_detection
+    # termination below never fired, so it is a sensor reading, not the physics state.
+    for group in ("actor", "critic"):
+        cfg.observations[group].nan_policy = "sanitize"
 
     ##
     # Events: resets and randomization.
