@@ -77,7 +77,10 @@ def main():
     np.savez(out, meta=json.dumps(meta), **arrays)
 
     # Check: numpy vs PyTorch on random inputs.
+    # The PyTorch policy here is the bare network: in training the action clip is applied by the
+    # env wrapper, in NumpyPolicy by the policy itself. Compare the networks without the clip.
     npol = NumpyPolicy(out)
+    npol.meta = {**npol.meta, "clip_actions": None}
     obs = env.get_observations()
     x = np.random.default_rng(0).normal(size=(20, obs["actor"].shape[1])).astype(np.float32)
     worst = 0.0
