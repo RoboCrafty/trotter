@@ -655,6 +655,40 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         },
     )
 
+    # Experiment recipe (TROTTER_SHAPING=old restores the previous terms): gait-shaping terms back to
+    # mjlab's recipe / microduck. Most were added while the sensor noise was ~100x the real robot's, to
+    # fight jitter, standing still or marching in place. The robot-size settings (command ranges, 5 cm
+    # foot target, tracking stds, upright 2.0, turn-in-place, history, delays, noise) stay.
+    if os.environ.get("TROTTER_SHAPING") != "old":
+        # Tracking: instantaneous recipe terms (the 0.3 s average is shorter than a ~0.5 s stride).
+        cfg.rewards["track_linear_velocity"].func = mdp.track_linear_velocity
+        cfg.rewards["track_linear_velocity"].params = {"command_name": "twist", "std": math.sqrt(0.1)}
+        cfg.rewards["track_angular_velocity"].func = mdp.track_angular_velocity
+        cfg.rewards["track_angular_velocity"].params = {"command_name": "twist", "std": math.sqrt(0.5)}
+        for name in ("track_linear_velocity_fine", "track_angular_velocity_fine", "foot_flat",
+                     "standing_joint_motion"):
+            cfg.rewards.pop(name, None)
+        # Pose: recipe function and weight 1.0 (microduck too); one set of walking stds for every
+        # direction (no tight hip roll for forward walking).
+        pose = cfg.rewards["pose"]
+        pose.func = mdp.variable_posture
+        pose.weight = 1.0
+        loose = {r"joint_thigh_.*": 0.6, r"joint_hip_.*": 0.3, r"joint_knee_.*": 1.0}
+        pose.params = {
+            "asset_cfg": pose.params["asset_cfg"], "command_name": "twist",
+            "std_standing": {".*": 0.05}, "std_walking": loose, "std_running": loose,
+            "walking_threshold": 0.05, "running_threshold": 1.5,
+        }
+        # Air time: plain recipe function (no scaling by progress along the command), microduck's
+        # weight 3 and 0.125 s minimum, our 0.4 s maximum.
+        cfg.rewards["air_time"].func = mdp.feet_air_time
+        cfg.rewards["air_time"].params = {
+            "sensor_name": feet_ground.name, "threshold_min": 0.125, "threshold_max": 0.4,
+            "command_name": "twist", "command_threshold": 0.01,
+        }
+        # Foot height at landing: recipe weight.
+        cfg.rewards["foot_swing_height"].weight = -0.25
+
     # Fine-tunes (TROTTER_FINETUNE=1): a resumed run restarts the step counter, so every curriculum
     # would start over (2% standing robots, action_rate -0.1). Use the final values instead.
     if os.environ.get("TROTTER_FINETUNE") == "1":

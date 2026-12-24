@@ -313,10 +313,10 @@ TROTTER_COLLISION = CollisionCfg(
 # so 0.5 means "a policy output of 1.0 moves the joint 0.5 rad (~29 deg) away
 # from the standing pose". Too small and the robot can't take real steps; too
 # big and early random actions are violent. Used by the task config (next step).
-# Experiment scale1: 1.0 (was 0.5, a guess, never measured), as microduck. With 0.5, PPO's
-# exploration noise moved the joints half as far, and the same step needed policy outputs twice
-# as large. export_policy.py writes this value into the .npz and pi_policy.py reads it from there.
-TROTTER_ACTION_SCALE = 1.0
+# Experiment scale1 (1.0, as microduck) failed: from scratch it still fell 21-26 times per 16 robots
+# at iteration 2000 and barely tracked (bootstrap at 0.5: no falls at 2000). Back to 0.5.
+# export_policy.py writes this value into the .npz and pi_policy.py reads it from there.
+TROTTER_ACTION_SCALE = 0.5
 
 ##
 # Final config.
