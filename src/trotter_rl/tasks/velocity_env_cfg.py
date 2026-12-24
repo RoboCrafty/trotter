@@ -111,6 +111,15 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
     # "robot" is the name every term uses to refer to it (entity_name="robot").
     cfg.scene.entities = {"robot": get_trotter_robot_cfg()}
+    # Experiment bootstrap: no supply sag while learning to walk (TROTTER_SAG=1 brings it back). The sag
+    # (experiment effort) weakened the servos exactly when a leg is lifted; it was the robot's 5 A
+    # adapter, not the servos. Trotter already needs ~55% of the hip servo's stall torque on one leg.
+    if os.environ.get("TROTTER_SAG") != "1":
+        art = cfg.scene.entities["robot"].articulation
+        art.actuators = tuple(
+            dataclasses.replace(a, vin_range=None, vin_drop_resistance_range=None, vin_min=None)
+            for a in art.actuators
+        )
 
     # The recipe's "terrain_scan" sensor measures the terrain shape around the
     # robot. Useless on flat ground, so remove it (and its observation below).
@@ -215,6 +224,11 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # 30% stand-still robots (was 10%): all three runs of 2026-12-06 march in place at a
     # zero command (feet up ~40% of the time, knees +-12 deg) and barely follow commands.
     twist.rel_standing_envs = 0.3
+    # Experiment bootstrap: 2% at the start, ramped to 25% by iteration 2000 (standing_envs curriculum
+    # below), as microduck does. With 30% from step 0 the young policy learned standing still first and
+    # it carried over to small walk commands: effort_ramp, posefix and realnoise all ended up standing
+    # or shuffling (feet up < 0.125 s, so air_time never paid) while turning at ~100%.
+    twist.rel_standing_envs = 0.02
     # The recipe also has "heading" mode (the command is a direction to face,
     # converted into a turn rate) and "forward only" robots (meant for stairs).
     # We want plain velocity commands, exactly like a joystick, so turn those off.
@@ -415,6 +429,11 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         weight=1.0,
         params={"kind": "yaw", "std": 0.2, "command_name": "twist"},
     )
+    # Experiment bootstrap: strict yaw is a fine-tuning term (yawfine was a fine-tune of ppo10ms 5000);
+    # from scratch, a stander earns it fully on walk commands while a learner's heading drift loses
+    # ~0.4 per step. Off unless TROTTER_YAWFINE=1.
+    if os.environ.get("TROTTER_YAWFINE") != "1":
+        cfg.rewards.pop("track_angular_velocity_fine")
 
     # Upright: stronger and stricter than the recipe (1.0, std^2 0.2), as in
     # microduck: a 4 deg lean then costs ~0.19 per step instead of ~0.05, so
@@ -593,6 +612,19 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # recovered (best run so far: tracking peaked at 1500, dropped after the
     # widening at 2000, falls jumped after the one at 4000).
     cfg.curriculum.pop("command_vel")
+    # Experiment bootstrap: stand-still robots 2% -> 25% by iteration 2000 (microduck's schedule, in
+    # our 48-step iterations). See twist.rel_standing_envs above.
+    cfg.curriculum["standing_envs"] = CurriculumTermCfg(
+        func=trotter_mdp.standing_envs_curriculum,
+        params={"command_name": "twist", "stages": [
+            {"step": 0, "rel_standing_envs": 0.02},
+            {"step": 500 * 48, "rel_standing_envs": 0.05},
+            {"step": 750 * 48, "rel_standing_envs": 0.1},
+            {"step": 1000 * 48, "rel_standing_envs": 0.15},
+            {"step": 1500 * 48, "rel_standing_envs": 0.2},
+            {"step": 2000 * 48, "rel_standing_envs": 0.25},
+        ]},
+    )
     cfg.curriculum.pop("terrain_levels")
 
     # Smoothness: raise the action_rate_l2 penalty step by step (recipe: -0.1).
@@ -620,7 +652,12 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # 7499 with it (2026-12-24, weights -2 .. -90) only ever traded walking for torque: a settled
     # policy (action noise ~0.1) explores nothing but its own gait. Skipped when
     # TROTTER_EFFORT_WEIGHT fixes the weight (fine-tunes).
-    if "TROTTER_EFFORT_WEIGHT" not in os.environ:
+    # Experiment bootstrap: off while learning to walk (TROTTER_EFFORT_RAMP=1 brings the ramp back);
+    # servo_effort then keeps a negligible weight (-1e-4) only so its W&B metrics are still logged
+    # (mjlab skips weight-0 terms entirely).
+    if os.environ.get("TROTTER_EFFORT_RAMP") != "1" and "TROTTER_EFFORT_WEIGHT" not in os.environ:
+        cfg.rewards["servo_effort"].weight = -1e-4
+    elif "TROTTER_EFFORT_WEIGHT" not in os.environ:
         cfg.curriculum["servo_effort_ramp"] = CurriculumTermCfg(
             func=mdp.reward_curriculum,
             params={

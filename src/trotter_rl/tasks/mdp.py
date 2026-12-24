@@ -330,3 +330,17 @@ class servo_effort:
             log["Metrics/servo_current_mean"] = current[ok].mean()
             log["Metrics/servo_current_p99"] = torch.quantile(current[ok], 0.99)
         return torch.sum(torch.square(torch.clamp(effort - margin, min=0.0)), dim=1)
+
+
+def standing_envs_curriculum(env: ManagerBasedRlEnv, env_ids, command_name: str, stages: list[dict]) -> torch.Tensor:
+    """Set the share of stand-still robots (rel_standing_envs) by training step (experiment bootstrap).
+
+    Same schedule idea as microduck: few standing robots while the gait forms, more once it walks.
+    `stages`: [{"step": env steps, "rel_standing_envs": share}, ...] in increasing step order.
+    """
+    del env_ids
+    cfg = env.command_manager.get_term(command_name).cfg
+    for stage in stages:
+        if env.common_step_counter >= stage["step"]:
+            cfg.rel_standing_envs = stage["rel_standing_envs"]
+    return torch.tensor([cfg.rel_standing_envs])
