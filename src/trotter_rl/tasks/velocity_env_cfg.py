@@ -430,7 +430,12 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.rewards["track_angular_velocity_fine"] = RewardTermCfg(
         func=trotter_mdp.track_velocity_averaged,
         weight=1.0,
-        params={"kind": "yaw", "std": 0.2, "command_name": "twist"},
+        # tau 2 s (was the 0.3 s of the speed terms): Trotter has no hip yaw joint, so every step twists
+        # the body left/right, once per stride (~0.5 s). Averaged over 0.3 s that twist counted as
+        # turning: bootstrap 4800 at forward 0.2 earned 0.55 here vs 0.97 standing (0.4 per step for
+        # standing still), and the 0.3 s fine-tune fell to 33% of the command at 0.2. Over 2 s the
+        # twist cancels and only real drift costs: 0.89 at forward 0.2, 0.72 at 0.4.
+        params={"kind": "yaw", "std": 0.2, "command_name": "twist", "tau": 2.0},
     )
     # Experiment bootstrap: strict yaw is a fine-tuning term (yawfine was a fine-tune of ppo10ms 5000);
     # from scratch, a stander earns it fully on walk commands while a learner's heading drift loses
