@@ -656,7 +656,7 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         cfg.curriculum.pop("action_rate_ramp")
         cfg.curriculum.pop("standing_envs")
         cfg.rewards["action_rate_l2"].weight = -1.0
-        twist.rel_standing_envs = 0.25
+        cfg.commands["twist"].rel_standing_envs = 0.25
 
     # Torque reserve from the start (experiment effort_ramp): the servo_effort penalty grows while
     # the gait is still forming, instead of being added to a finished walker. Fine-tuning yawfine
