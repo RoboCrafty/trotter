@@ -15,6 +15,33 @@ import torch
 from mjlab.tasks.velocity.mdp import variable_posture
 from mjlab.tasks.velocity.mdp.velocity_command import UniformVelocityCommand, UniformVelocityCommandCfg
 from mjlab.utils.lab_api.string import resolve_matching_names_values
+from mjlab.utils.noise.noise_cfg import NoiseModelCfg
+from mjlab.utils.noise.noise_model import NoiseModel
+
+
+class ScaledUniformNoise(NoiseModel):
+    """The configured noise times a per-robot level, drawn uniform in [0, 1] at each reset.
+
+    One robot trains with nearly clean sensors, another with the full noise: the policy sees a
+    range around the real sensor (experiment realnoise), not one fixed noise level.
+    """
+
+    def __init__(self, noise_model_cfg, num_envs: int, device: str):
+        super().__init__(noise_model_cfg, num_envs, device)
+        self._level = torch.rand((num_envs, 1), device=device)
+
+    def reset(self, env_ids=None) -> None:
+        ids = slice(None) if env_ids is None else env_ids
+        self._level[ids] = torch.rand_like(self._level[ids])
+
+    def __call__(self, data: torch.Tensor) -> torch.Tensor:
+        noise = self._noise_model_cfg.noise_cfg.apply(torch.zeros_like(data))
+        return data + self._level * noise
+
+
+@dataclass(kw_only=True)
+class ScaledUniformNoiseCfg(NoiseModelCfg, class_type=ScaledUniformNoise):
+    pass
 
 if TYPE_CHECKING:
     from mjlab.envs import ManagerBasedRlEnv

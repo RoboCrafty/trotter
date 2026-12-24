@@ -53,6 +53,7 @@ from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
 from mjlab.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
 from mjlab.terrains.config import flat, random_rough
 from mjlab.terrains.terrain_generator import TerrainGeneratorCfg
+from mjlab.utils.noise.noise_cfg import UniformNoiseCfg
 
 from bam.mjlab import bam_init
 
@@ -269,6 +270,21 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # termination below never fired, so it is a sensor reading, not the physics state.
     for group in ("actor", "critic"):
         cfg.observations[group].nan_policy = "sanitize"
+    # Sensor noise sized from the real robot (experiment realnoise). The recipe's noise is ~100x what
+    # Trotter's sensors show. Same policy (yawfine 7499), standing, std within 5 s:
+    #   input        real    sim true   sim as seen with recipe noise
+    #   gyro         0.001   0.074      0.155   (recipe +-0.2 rad/s)
+    #   gravity      0.000   0.002      0.029   (+-0.05)
+    #   joint_pos    0.000   0.006      0.010   (+-0.01 rad)
+    #   joint_vel    0.000   0.117      0.902   (+-1.5 rad/s: the servo's speed reading is smooth)
+    # The real robot stands perfectly still (actions constant); in sim the policy reacted to the
+    # noise and the body really trembled (true gyro 0.074). Each robot now gets its own noise level,
+    # drawn per episode between 0 and the maximum below (trotter_mdp.ScaledUniformNoiseCfg), so
+    # training covers both cleaner and noisier sensors than the real ones.
+    for term, amp in (("base_ang_vel", 0.01), ("projected_gravity", 0.005), ("joint_pos", 0.002),
+                      ("joint_vel", 0.1)):
+        cfg.observations["actor"].terms[term].noise = trotter_mdp.ScaledUniformNoiseCfg(
+            noise_cfg=UniformNoiseCfg(n_min=-amp, n_max=amp))
 
     ##
     # Events: resets and randomization.
@@ -610,10 +626,11 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             params={
                 "reward_name": "servo_effort",
                 "stages": [
+                    # Experiment realnoise: capped at -2 (was -5 at 3000, -10 at 4500). Fine-tuning
+                    # yawfine 7499 at -10 cut forward 0.2 to 27% of the command; -2 left it walking.
                     {"step": 0, "weight": -0.5},
-                    {"step": 1500 * 48, "weight": -2.0},
-                    {"step": 3000 * 48, "weight": -5.0},
-                    {"step": 4500 * 48, "weight": -10.0},
+                    {"step": 1500 * 48, "weight": -1.0},
+                    {"step": 3000 * 48, "weight": -2.0},
                 ],
             },
         )
