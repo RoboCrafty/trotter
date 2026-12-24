@@ -286,12 +286,20 @@ class servo_effort:
 
     def __call__(self, env: ManagerBasedRlEnv, margin: float = 0.6) -> torch.Tensor:
         torque = env.scene["robot"].data.qfrc_actuator[:, -len(self._stall):].abs()
+        # effort_ramp (2026-12-24): from iteration 2280 every effort/current metric logged nan, because
+        # one robot with a NaN torque makes the mean over all robots NaN (and its penalty NaN goes into
+        # the reward). Robots with a non-finite torque are left out of the metrics, get no penalty, and
+        # are counted in Metrics/effort_nan_robots (nan_detection resets them once their state goes NaN).
+        ok = torch.isfinite(torque).all(dim=1)
+        torque = torch.where(ok.unsqueeze(1), torque, torch.zeros_like(torque))
         effort = torque / self._stall
         current = torch.sum(torque / self._kt, dim=1)
         log = env.extras["log"]
-        for name, ids in self._groups.items():
-            log[f"Metrics/effort_{name}"] = effort[:, ids].mean()
-        log["Metrics/effort_over_80"] = (effort > 0.8).any(dim=1).float().mean()
-        log["Metrics/servo_current_mean"] = current.mean()
-        log["Metrics/servo_current_p99"] = torch.quantile(current, 0.99)
+        log["Metrics/effort_nan_robots"] = (~ok).float().sum()
+        if ok.any():
+            for name, ids in self._groups.items():
+                log[f"Metrics/effort_{name}"] = effort[ok][:, ids].mean()
+            log["Metrics/effort_over_80"] = (effort[ok] > 0.8).any(dim=1).float().mean()
+            log["Metrics/servo_current_mean"] = current[ok].mean()
+            log["Metrics/servo_current_p99"] = torch.quantile(current[ok], 0.99)
         return torch.sum(torch.square(torch.clamp(effort - margin, min=0.0)), dim=1)

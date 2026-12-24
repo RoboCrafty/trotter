@@ -378,10 +378,17 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # and weights: see trotter_mdp.track_velocity_averaged. Offline, same two checkpoints:
     # walker vs stander 6.32 vs 5.08 at forward 0.3, 5.41 vs 4.62 at 0.4, 6.07 vs 5.59 at 0.2.
     for name, kind in (("track_linear_velocity", "linear"), ("track_linear_velocity_fine", "linear"),
-                       ("track_angular_velocity", "angular")):
+                       ("track_angular_velocity", "yaw")):
         term = cfg.rewards[name]
         term.func = trotter_mdp.track_velocity_averaged
         term.params = {"kind": kind, "std": term.params["std"], "command_name": term.params["command_name"]}
+    # Experiment posefix: the angular term scores yaw only (was: yaw + instantaneous roll/pitch rate).
+    # Per-term rewards, walker (yawfine 7499) vs stander (effort_ramp 5250), weight 2: the wobble of
+    # normal stepping cost the walker 0.8-1.0 per step here (fwd 0.2: 1.19 vs 1.96), as much as
+    # air_time pays it (1.2), so standing out-scored walking on every walk command (fwd 0.2: 6.13 vs
+    # 6.60, fwd 0.4: 5.18 vs 5.57). Yaw only: 6.94 vs 6.68 at fwd 0.2, 7.09 vs 6.65 at left 0.2, 5.32
+    # vs 5.52 at fwd 0.4 (this walker only reaches 0.24 there), with servo_effort at its full -10.
+    # Wobble is still costed by upright (2.0) and body_ang_vel.
     # Strict turning term (experiment yawfine), like track_linear_velocity_fine for speed. ppo10ms
     # checkpoint 7450 steps and follows commands but doesn't hold its heading: on a pure forward
     # command each robot drifts its own way, 73-82 deg on average in 10 s (up to 229), covering
@@ -428,6 +435,14 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # (17 deg) for hip roll instead; plain forward/backward walking keeps 0.08, so the
     # outward-swinging "broken leg" walk stays discouraged.
     cfg.rewards["pose"].func = trotter_mdp.trotter_posture
+    # Experiment posefix: which tolerances apply is decided by |cmd_xy| + |yaw cmd| against
+    # walking_threshold, mjlab default 0.5 (sized for big robots). Our commands go up to 0.4 m/s
+    # forward and 0.3 sideways, so EVERY plain walk command counted as "standing" (std 0.05 rad =
+    # 3 deg on all joints: a 10 deg knee bend already loses 87% of the pose reward, a real step all
+    # of it), while most turn commands (up to 1.0 rad/s) got the loose walking stds. effort_ramp
+    # checkpoints 2000 and 5250 show exactly that: turning 97-101% of the command, forward /
+    # backward / sideways 0-4%. 0.05 = only (near-)zero commands are "standing".
+    cfg.rewards["pose"].params["walking_threshold"] = 0.05
     cfg.rewards["pose"].params["std_walking_lateral"] = {
         r"joint_thigh_.*": 0.6,
         r"joint_hip_.*": 0.3,
