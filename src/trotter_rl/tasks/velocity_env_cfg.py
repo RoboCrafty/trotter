@@ -584,6 +584,25 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         },
     )
 
+    # Torque reserve from the start (experiment effort_ramp): the servo_effort penalty grows while
+    # the gait is still forming, instead of being added to a finished walker. Fine-tuning yawfine
+    # 7499 with it (2026-12-24, weights -2 .. -90) only ever traded walking for torque: a settled
+    # policy (action noise ~0.1) explores nothing but its own gait. Skipped when
+    # TROTTER_EFFORT_WEIGHT fixes the weight (fine-tunes).
+    if "TROTTER_EFFORT_WEIGHT" not in os.environ:
+        cfg.curriculum["servo_effort_ramp"] = CurriculumTermCfg(
+            func=mdp.reward_curriculum,
+            params={
+                "reward_name": "servo_effort",
+                "stages": [
+                    {"step": 0, "weight": -0.5},
+                    {"step": 1500 * 48, "weight": -2.0},
+                    {"step": 3000 * 48, "weight": -5.0},
+                    {"step": 4500 * 48, "weight": -10.0},
+                ],
+            },
+        )
+
     ##
     # Viewer.
     ##
