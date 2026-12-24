@@ -219,6 +219,9 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     twist = cfg.commands["twist"]
     assert isinstance(twist, UniformVelocityCommandCfg)
     twist.ranges.lin_vel_x = (-0.4, 0.4)
+    # TROTTER_VX_MAX widens the forward range only (backward stays -0.4), e.g. 0.6 for the speed fine-tune.
+    if "TROTTER_VX_MAX" in os.environ:
+        twist.ranges.lin_vel_x = (-0.4, float(os.environ["TROTTER_VX_MAX"]))
     twist.ranges.lin_vel_y = (-0.3, 0.3)
     twist.ranges.ang_vel_z = (-1.0, 1.0)
     # 30% stand-still robots (was 10%): all three runs of 2026-12-06 march in place at a
@@ -646,6 +649,14 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             ],
         },
     )
+
+    # Fine-tunes (TROTTER_FINETUNE=1): a resumed run restarts the step counter, so every curriculum
+    # would start over (2% standing robots, action_rate -0.1). Use the final values instead.
+    if os.environ.get("TROTTER_FINETUNE") == "1":
+        cfg.curriculum.pop("action_rate_ramp")
+        cfg.curriculum.pop("standing_envs")
+        cfg.rewards["action_rate_l2"].weight = -1.0
+        twist.rel_standing_envs = 0.25
 
     # Torque reserve from the start (experiment effort_ramp): the servo_effort penalty grows while
     # the gait is still forming, instead of being added to a finished walker. Fine-tuning yawfine
