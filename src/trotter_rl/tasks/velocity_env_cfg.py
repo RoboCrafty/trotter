@@ -535,7 +535,12 @@ def trotter_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.rewards["servo_effort"] = RewardTermCfg(
         func=trotter_mdp.servo_effort,
         weight=float(os.environ.get("TROTTER_EFFORT_WEIGHT", "-10.0")),
-        params={"margin": 0.6},
+        # Margin 0.6 taxed walking itself (single support alone needs ~55% of the hip servo's
+        # stall torque): benchmarked 2026-12-24, weights -10 / -30 / -45 bought their lower effort
+        # by not walking (forward 0.4: 61% / 11% / 0% of the command, yawfine 7499: 79%), while
+        # the training curves (air time, tracking) looked unchanged. TROTTER_EFFORT_MARGIN
+        # overrides it, e.g. 0.8 = only near-saturation costs.
+        params={"margin": float(os.environ.get("TROTTER_EFFORT_MARGIN", "0.6"))},
     )
 
     # Don't march in place at a zero command (see trotter_mdp.standing_joint_motion).
