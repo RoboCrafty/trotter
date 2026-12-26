@@ -1,5 +1,17 @@
 # Trotter
 
+> **Work in progress.** Trotter is still under development: the hardware, the
+> simulation and the walking policy change often, and walking on the real robot
+> is not solid yet.
+
+<p align="center">
+  <img src="docs/images/trotter_cad.png" height="350" alt="Trotter CAD render">
+  <img src="docs/images/trotter_real.jpg" height="350" alt="Trotter, 3D printed">
+</p>
+<p align="center">
+  <img src="docs/images/trotter_walking.gif" width="400" alt="Trotter's legs moving, held by the handle">
+</p>
+
 A small 6-DOF biped (3 STS3215 servos per leg: hip pitch, hip roll, knee),
 designed in Onshape and trained to walk with reinforcement learning in
 [mjlab](https://github.com/mujocolab/mjlab).
